@@ -1,0 +1,9 @@
+{
+  "name": "hubiye-2-backend",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "start": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\run-dev.ps1",
+    "dev": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\run-dev.ps1"
+  }
+}

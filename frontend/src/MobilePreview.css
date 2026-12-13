@@ -1,0 +1,336 @@
+.mobile-preview-page {
+  display: grid;
+  gap: 22px;
+  color: var(--ink, #111827);
+}
+
+.mobile-preview-heading h1 {
+  margin: 8px 0;
+  font-size: clamp(24px, 3vw, 32px);
+  letter-spacing: -0.04em;
+}
+
+.mobile-preview-heading > p,
+.mobile-preview-section-heading p {
+  margin: 0;
+  color: var(--muted, #64748b);
+  line-height: 1.6;
+}
+
+.mobile-preview-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.8fr) minmax(300px, 1.2fr);
+  gap: 18px;
+}
+
+.mobile-preview-card,
+.mobile-preview-notes {
+  min-width: 0;
+  padding: clamp(18px, 3vw, 28px);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: var(--shadow-card, 0 8px 26px rgba(27, 70, 38, 0.055));
+  backdrop-filter: blur(18px);
+}
+
+.mobile-preview-qr-card {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+
+.mobile-preview-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 18px;
+  color: #14532d;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.mobile-preview-brand img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.mobile-preview-brand strong {
+  color: #16a34a;
+}
+
+.mobile-preview-qr {
+  display: grid;
+  width: min(100%, 300px);
+  min-height: 220px;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.mobile-preview-qr-output,
+.mobile-preview-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mobile-preview-qr-empty {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  padding: 18px;
+  color: #64748b;
+}
+
+.mobile-preview-qr-caption {
+  max-width: 320px;
+  margin: 14px 0 0;
+  color: var(--muted, #64748b);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.mobile-preview-inline-message {
+  margin: 9px 0 0;
+  color: #166534;
+  font-size: 13px;
+}
+
+.mobile-preview-section-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.mobile-preview-section-heading h2,
+.mobile-preview-notes h2 {
+  margin: 0 0 5px;
+  font-size: 17px;
+}
+
+.mobile-preview-section-heading p {
+  font-size: 13px;
+}
+
+.mobile-preview-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  place-items: center;
+  border-radius: 12px;
+  background: #ecfdf5;
+  color: #15803d;
+}
+
+.mobile-preview-field-label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mobile-preview-controls-card input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 13px;
+  border: 1px solid #d6dee8;
+  border-radius: 12px;
+  outline: none;
+  background: rgba(255, 255, 255, 0.9);
+  color: #111827;
+}
+
+.mobile-preview-controls-card input:focus {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.14);
+}
+
+.mobile-preview-error,
+.mobile-preview-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.mobile-preview-error {
+  margin: 8px 0 0;
+  color: #b91c1c;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mobile-preview-details {
+  display: grid;
+  gap: 13px;
+  margin: 20px 0;
+}
+
+.mobile-preview-details > div {
+  display: grid;
+  grid-template-columns: minmax(105px, 0.7fr) minmax(0, 1.3fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.mobile-preview-details dt {
+  color: var(--muted, #64748b);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.mobile-preview-details dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.mobile-preview-api-url {
+  color: #475569;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.status-connected {
+  color: #15803d;
+}
+
+.status-checking {
+  color: #475569;
+}
+
+.status-disconnected {
+  color: #b91c1c;
+}
+
+.mobile-preview-status svg {
+  flex: 0 0 auto;
+}
+
+.mobile-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.mobile-preview-actions button {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid #d9e2dc;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #334155;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mobile-preview-actions button:hover:not(:disabled) {
+  border-color: #22c55e;
+  color: #166534;
+}
+
+.mobile-preview-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.mobile-preview-actions .mobile-preview-primary {
+  border-color: #16a34a;
+  background: linear-gradient(110deg, #15803d, #22c55e);
+  color: #fff;
+}
+
+.mobile-preview-actions .mobile-preview-primary:hover:not(:disabled) {
+  color: #fff;
+}
+
+.mobile-preview-notes {
+  padding: 18px 22px;
+}
+
+.mobile-preview-notes ul {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding-left: 19px;
+  color: var(--muted, #64748b);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+[data-admin-theme="dark"] .mobile-preview-card,
+[data-admin-theme="dark"] .mobile-preview-notes {
+  border-color: rgba(148, 163, 184, 0.16);
+  background: rgba(17, 24, 39, 0.82);
+  color: #e5e7eb;
+}
+
+[data-admin-theme="dark"] .mobile-preview-brand {
+  color: #bbf7d0;
+}
+
+[data-admin-theme="dark"] .mobile-preview-controls-card input,
+[data-admin-theme="dark"] .mobile-preview-actions button:not(.mobile-preview-primary) {
+  border-color: #475569;
+  background: #1f2937;
+  color: #e5e7eb;
+}
+
+[data-admin-theme="dark"] .mobile-preview-icon {
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+}
+
+[data-admin-theme="dark"] .mobile-preview-api-url {
+  color: #cbd5e1;
+}
+
+@media (max-width: 760px) {
+  .mobile-preview-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .mobile-preview-qr {
+    width: min(100%, 260px);
+    min-height: 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .mobile-preview-details > div {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+
+  .mobile-preview-actions button {
+    flex: 1 1 100%;
+  }
+}
+
+.mobile-preview-brand-logo {
+  display: block;
+  width: 144px;
+  height: auto;
+  max-width: 100%;
+  max-height: 72px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  object-fit: contain;
+}

@@ -1,0 +1,261 @@
+.scan-review-page {
+  display: grid;
+  gap: 18px;
+}
+
+.scan-review-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.scan-review-heading h1 {
+  margin: 13px 0 5px;
+  color: #17231b;
+  font-size: clamp(24px, 3vw, 32px);
+  letter-spacing: -0.035em;
+}
+
+.scan-review-heading > div > p {
+  margin: 0;
+  color: #728078;
+  font-size: 13px;
+}
+
+.scan-review-refresh,
+.scan-review-search,
+.scan-review-filter input,
+.scan-review-filter {
+  border: 1px solid #dfe9e2;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.scan-review-refresh {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  color: #258747;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.scan-review-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+  padding: 15px;
+  border-bottom: 1px solid #edf1ed;
+}
+
+.scan-review-search {
+  display: flex;
+  min-width: 230px;
+  min-height: 39px;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  color: #8a998e;
+}
+
+.scan-review-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: #29382e;
+  font: inherit;
+  font-size: 11px;
+}
+
+.scan-review-filter {
+  display: grid;
+  min-width: 125px;
+  gap: 6px;
+  padding: 7px 8px 8px;
+  color: #536258;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.scan-review-filter select,
+.scan-review-filter input {
+  min-height: 26px;
+  padding: 0 2px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #29382e;
+  font: inherit;
+  font-size: 10px;
+}
+
+.scan-review-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 15px;
+  border: 1px solid #f5dfb2;
+  border-radius: 12px;
+  background: #fffbf0;
+  color: #865313;
+}
+
+.scan-review-notice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.scan-review-notice p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.scan-review-card {
+  min-width: 0;
+}
+
+.scan-review-batch,
+.scan-review-serial {
+  display: block;
+}
+
+.scan-product-cell {
+  display: flex;
+  min-width: 210px;
+  align-items: center;
+  gap: 9px;
+}
+
+.scan-product-image,
+.scan-product-image-placeholder {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #e4ede5;
+  border-radius: 9px;
+  background: #f5faf6;
+  color: #55a56c;
+  object-fit: cover;
+}
+
+.scan-image-error {
+  color: #bb4a42;
+}
+
+.scan-code {
+  color: #42604c;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.scan-qr-status,
+.scan-review-type {
+  display: block;
+  margin-bottom: 4px;
+  color: #66776c;
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.scan-qr-active {
+  color: #16803c;
+}
+
+.scan-qr-revoked {
+  color: #bd3f39;
+}
+
+.scan-review-type {
+  color: #428250;
+  text-transform: none;
+}
+
+.scan-review-serial {
+  margin-top: 4px;
+  color: #748078;
+  font-size: 10px;
+}
+
+.scan-review-account {
+  color: #64746a;
+  font-size: 11px;
+}
+
+.scan-review-repeat-count {
+  display: block;
+  margin-top: 5px;
+  color: #88550f;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.scan-review-loading,
+.scan-review-error {
+  display: flex;
+  min-height: 130px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #748078;
+  font-size: 12px;
+}
+
+.scan-review-error {
+  color: #b42318;
+}
+
+.scan-review-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding-top: 17px;
+  color: #68776d;
+  font-size: 11px;
+}
+
+.scan-review-pagination button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  border: 1px solid #dfe9e2;
+  border-radius: 8px;
+  background: white;
+  color: #3a5543;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.scan-review-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+@media (max-width: 700px) {
+  .scan-review-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .scan-review-filter {
+    min-width: 0;
+  }
+}

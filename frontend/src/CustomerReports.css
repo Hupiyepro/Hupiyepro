@@ -1,0 +1,331 @@
+.customer-reports-page {
+  display: grid;
+  gap: 18px;
+  color: #23332a;
+}
+
+.customer-reports-heading,
+.customer-reports-card-heading,
+.customer-reports-pagination,
+.customer-reports-pagination > div,
+.customer-reports-filter-actions,
+.customer-reports-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.customer-reports-heading h1 {
+  margin: 7px 0 5px;
+  color: #203327;
+  font-size: clamp(24px, 3vw, 32px);
+  letter-spacing: -0.035em;
+}
+
+.customer-reports-heading p,
+.customer-reports-card-heading p {
+  margin: 0;
+  color: #758579;
+  font-size: 12px;
+}
+
+.customer-reports-eyebrow {
+  color: #168442;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+}
+
+.customer-reports-refresh,
+.customer-reports-primary,
+.customer-reports-secondary,
+.customer-reports-pagination button,
+.customer-reports-error button {
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid #dfece2;
+  border-radius: 9px;
+  background: #fff;
+  color: #247542;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.customer-reports-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.customer-reports-filters,
+.customer-reports-card {
+  min-width: 0;
+  padding: 17px;
+  border: 1px solid #e8eee8;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 8px 24px #20332708;
+}
+
+.customer-reports-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) minmax(150px, 1fr) minmax(150px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.customer-reports-filters label {
+  display: grid;
+  gap: 6px;
+  color: #57675c;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.customer-reports-search {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid #e0e9e1;
+  border-radius: 9px;
+  color: #819087;
+}
+
+.customer-reports-search input,
+.customer-reports-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  border: 1px solid #e0e9e1;
+  border-radius: 9px;
+  outline: 0;
+  background: #fff;
+  color: #2f4035;
+  font: inherit;
+  font-size: 11px;
+}
+
+.customer-reports-search input {
+  min-height: 34px;
+  border: 0;
+}
+
+.customer-reports-filters select {
+  padding: 0 10px;
+}
+
+.customer-reports-search:focus-within,
+.customer-reports-filters select:focus {
+  border-color: #69c183;
+  box-shadow: 0 0 0 3px #16a34a14;
+}
+
+.customer-reports-primary {
+  border-color: #16a34a;
+  background: #16a34a;
+  color: #fff;
+}
+
+.customer-reports-card-heading {
+  margin-bottom: 14px;
+}
+
+.customer-reports-card-heading h2 {
+  margin: 0 0 4px;
+  color: #263b2d;
+  font-size: 15px;
+}
+
+.customer-reports-card-heading > span {
+  color: #86948a;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.customer-reports-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.customer-reports-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.customer-reports-table th {
+  padding: 10px 9px;
+  border-bottom: 1px solid #edf1ed;
+  color: #87958a;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.customer-reports-table td {
+  max-width: 320px;
+  padding: 11px 9px;
+  border-bottom: 1px solid #f0f3f0;
+  color: #5e6d62;
+  font-size: 10px;
+  vertical-align: top;
+}
+
+.customer-reports-table td strong,
+.customer-reports-table td small {
+  display: block;
+}
+
+.customer-reports-table td strong {
+  color: #2b3c30;
+}
+
+.customer-reports-table td small {
+  margin-top: 4px;
+  color: #86948a;
+}
+
+.customer-reports-description {
+  min-width: 220px;
+  overflow-wrap: anywhere;
+}
+
+.customer-report-status {
+  display: inline-block;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: #edf2ee;
+  color: #59685d;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.customer-report-status.status-open,
+.customer-report-status.status-in_review {
+  background: #fff4d8;
+  color: #956700;
+}
+
+.customer-report-status.status-resolved {
+  background: #e8f7ec;
+  color: #168442;
+}
+
+.customer-reports-state {
+  padding: 36px 16px;
+  color: #78877b;
+  font-size: 12px;
+  text-align: center;
+}
+
+.customer-reports-pagination {
+  padding-top: 13px;
+  color: #78877b;
+  font-size: 10px;
+}
+
+.customer-reports-pagination > div {
+  justify-content: flex-end;
+}
+
+.customer-reports-pagination button {
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+.customer-reports-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.customer-reports-error {
+  justify-content: flex-start;
+  padding: 12px;
+  border: 1px solid #f2c9c4;
+  border-radius: 10px;
+  background: #fff3f1;
+  color: #9c3227;
+  font-size: 11px;
+}
+
+.customer-reports-error span {
+  flex: 1;
+}
+
+.dashboard-dark .customer-reports-page {
+  color: #d9e7dc;
+}
+
+.dashboard-dark .customer-reports-heading h1,
+.dashboard-dark .customer-reports-card-heading h2,
+.dashboard-dark .customer-reports-table td strong {
+  color: #e7f2e9;
+}
+
+.dashboard-dark .customer-reports-filters,
+.dashboard-dark .customer-reports-card,
+.dashboard-dark .customer-reports-refresh,
+.dashboard-dark .customer-reports-secondary,
+.dashboard-dark .customer-reports-pagination button {
+  border-color: #2e4638;
+  background: #14251c;
+  color: #c9e2d0;
+}
+
+.dashboard-dark .customer-reports-search,
+.dashboard-dark .customer-reports-search input,
+.dashboard-dark .customer-reports-filters select {
+  border-color: #35523f;
+  background: #102018;
+  color: #dcebe0;
+}
+
+.dashboard-dark .customer-reports-search input {
+  border: 0;
+}
+
+.dashboard-dark .customer-reports-table th,
+.dashboard-dark .customer-reports-table td {
+  border-color: #263a2e;
+  color: #b7c9bc;
+}
+
+.dashboard-dark .customer-reports-state {
+  color: #a9bdaf;
+}
+
+.dashboard-dark .customer-reports-error {
+  border-color: #653d37;
+  background: #301d1a;
+  color: #ffc2b8;
+}
+
+@media (max-width: 900px) {
+  .customer-reports-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .customer-reports-heading,
+  .customer-reports-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .customer-reports-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .customer-reports-filter-actions,
+  .customer-reports-pagination > div {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

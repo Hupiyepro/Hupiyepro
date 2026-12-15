@@ -854,6 +854,7 @@ class CustomerOtpResponse(BaseModel):
     message: str
     expires_in_seconds: int
     resend_after_seconds: int
+    verification_required: bool = True
 
 
 class CustomerEmailVerificationRequest(BaseModel):

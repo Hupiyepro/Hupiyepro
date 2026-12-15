@@ -199,11 +199,23 @@ def _email_otp_digest(user_id: UUID, otp_code: str, settings: Settings) -> str:
     ).hexdigest()
 
 
-def _generic_email_verification_response(settings: Settings) -> CustomerOtpResponse:
+def _generic_email_verification_response(
+    settings: Settings,
+    *,
+    verification_required: bool = True,
+) -> CustomerOtpResponse:
+    if not verification_required:
+        return CustomerOtpResponse(
+            message="If this email or phone is already registered, try signing in.",
+            expires_in_seconds=0,
+            resend_after_seconds=0,
+            verification_required=False,
+        )
     return CustomerOtpResponse(
         message=EMAIL_VERIFICATION_MESSAGE,
         expires_in_seconds=settings.email_verification_expiration_seconds,
         resend_after_seconds=settings.email_verification_resend_seconds,
+        verification_required=True,
     )
 
 
@@ -213,6 +225,8 @@ def _request_email_verification_code(
     request: Request,
     settings: Settings,
 ) -> bool:
+    if not settings.email_otp_enabled:
+        return False
     locked_user = db.scalar(select(User).where(User.id == user.id).with_for_update())
     if locked_user is None or locked_user.customer_profile is None:
         return False
@@ -373,15 +387,16 @@ def _consume_password_reset_otp(
 
 @customer_auth_router.post(
     "/register",
-    response_model=CustomerOtpResponse,
+    response_model=CustomerAuthResponse | CustomerOtpResponse,
     status_code=status.HTTP_202_ACCEPTED,
 )
 def register_customer(
     payload: CustomerRegisterRequest,
     request: Request,
+    response: Response,
     db: DbSession,
     settings: AppSettings,
-) -> CustomerOtpResponse:
+) -> CustomerAuthResponse | CustomerOtpResponse:
     _validate_customer_auth_origin(request, settings)
     phone_number = payload.phone_number.strip()
     email = payload.email.strip().lower()
@@ -402,7 +417,10 @@ def register_customer(
         )
     )
     if existing_phone or existing_email:
-        return _generic_email_verification_response(settings)
+        return _generic_email_verification_response(
+            settings,
+            verification_required=settings.email_otp_enabled,
+        )
 
     username_base = re.sub(r"[^a-z0-9._-]", "-", email.split("@", 1)[0]).strip(".-_")[:52]
     if len(username_base) < 3:
@@ -437,6 +455,7 @@ def register_customer(
         ),
     )
     db.add(user)
+    tokens = None
     try:
         db.flush()
         add_auth_audit(
@@ -449,10 +468,48 @@ def register_customer(
                 "privacy_accepted": payload.privacy_accepted,
             },
         )
+        if not settings.email_otp_enabled:
+            auth_session = AuthSession(
+                user_id=user.id,
+                expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_days),
+            )
+            db.add(auth_session)
+            db.flush()
+            tokens = issue_token_pair(
+                db,
+                user,
+                auth_session,
+                settings,
+                remember_me=payload.remember_me,
+            )
+            add_auth_audit(
+                db,
+                "customer.auth.login_succeeded",
+                request,
+                actor_user_id=user.id,
+                metadata={"session_id": str(auth_session.id), "registration": True},
+            )
         db.commit()
     except IntegrityError:
         db.rollback()
-        return _generic_email_verification_response(settings)
+        return _generic_email_verification_response(
+            settings,
+            verification_required=settings.email_otp_enabled,
+        )
+
+    if tokens is not None:
+        _set_customer_refresh_cookie(
+            response,
+            tokens.refresh_token,
+            settings,
+            remember_me=payload.remember_me,
+        )
+        return CustomerAuthResponse(
+            access_token=tokens.access_token,
+            token_type=tokens.token_type,
+            expires_in=tokens.expires_in,
+            profile=_customer_profile(db, user),
+        )
 
     _request_email_verification_code(db, user, request, settings)
 
@@ -475,7 +532,7 @@ def register_customer(
         except SmsError:
             logger.warning("Customer registration succeeded but welcome SMS was not accepted")
 
-    return _generic_email_verification_response(settings)
+    return _generic_email_verification_response(settings, verification_required=True)
 
 
 @customer_auth_router.post(
@@ -499,12 +556,17 @@ def resend_customer_email_verification(
         .with_for_update(of=User)
     )
     if (
+        settings.email_otp_enabled
+        and
         user is not None
         and user.customer_profile is not None
         and user.customer_profile.email_verified_at is None
     ):
         _request_email_verification_code(db, user, request, settings)
-    return _generic_email_verification_response(settings)
+    return _generic_email_verification_response(
+        settings,
+        verification_required=settings.email_otp_enabled,
+    )
 
 
 @customer_auth_router.post(
@@ -644,7 +706,11 @@ def customer_login(
             event_type, reason = "customer.auth.login_failed", "invalid_password"
     elif not user.is_active or role_names != {"CUSTOMER"} or user.customer_profile is None:
         event_type, reason = "customer.auth.login_denied", "customer_account_required"
-    elif user.customer_profile.email and user.customer_profile.email_verified_at is None:
+    elif (
+        settings.email_otp_enabled
+        and user.customer_profile.email
+        and user.customer_profile.email_verified_at is None
+    ):
         event_type, reason = "customer.auth.login_denied", "email_verification_required"
     else:
         user.failed_login_attempts = 0

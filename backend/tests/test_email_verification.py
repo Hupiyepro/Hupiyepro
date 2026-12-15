@@ -212,3 +212,61 @@ def test_failed_resend_delivery_does_not_verify_or_create_login_session(
     assert challenge is not None and challenge.consumed_at is not None
     assert login.status_code == 403
 
+
+def test_registration_and_customer_login_work_when_email_otp_is_disabled(
+    client, db_session, test_settings, monkeypatch
+) -> None:
+    test_settings.email_otp_enabled = False
+    email_calls = []
+    monkeypatch.setattr(
+        customers,
+        "send_verification_email",
+        lambda *args: email_calls.append(args),
+    )
+    payload = registration_payload()
+
+    registration = client.post("/api/v1/auth/customer/register", json=payload)
+    profile = db_session.scalar(
+        select(CustomerProfile).where(CustomerProfile.email == payload["email"])
+    )
+    login = client.post(
+        "/api/v1/auth/customer/login",
+        json={"identifier": payload["email"], "password": PASSWORD},
+    )
+    dashboard = client.get(
+        "/api/v1/customer/dashboard",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    resend = client.post(
+        "/api/v1/auth/customer/email-verification/resend",
+        json={"email": payload["email"]},
+    )
+
+    assert registration.status_code == 202
+    assert "access_token" in registration.json()
+    assert registration.cookies.get("hubiye_customer_refresh")
+    assert profile is not None and profile.email_verified_at is None
+    assert profile.user.password_hash != PASSWORD
+    assert login.status_code == 200
+    assert dashboard.status_code == 200
+    assert resend.status_code == 202
+    assert resend.json()["verification_required"] is False
+    assert email_calls == []
+    assert client.test_email_outbox.get(str(payload["email"])) is None
+
+
+def test_existing_unverified_customer_can_log_in_after_disabling_email_otp(
+    client, test_settings
+) -> None:
+    test_settings.email_otp_enabled = True
+    payload, _ = register(client)
+    test_settings.email_otp_enabled = False
+
+    login = client.post(
+        "/api/v1/auth/customer/login",
+        json={"identifier": payload["email"], "password": PASSWORD},
+    )
+
+    assert login.status_code == 200
+    assert "access_token" in login.json()
+

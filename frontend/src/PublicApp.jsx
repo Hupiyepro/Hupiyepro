@@ -758,6 +758,13 @@ function PublicApp() {
         },
         null,
       )
+      if (payload.access_token) {
+        await finishCustomerSignIn(payload)
+        return
+      }
+      if (payload.verification_required === false) {
+        throw new Error(payload.message)
+      }
       setVerificationEmail(registrationPayload.email)
       setVerificationResendAfterSeconds(payload.resend_after_seconds)
       navigate('/verify-email')

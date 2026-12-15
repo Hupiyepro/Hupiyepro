@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     otp_max_verification_attempts: int = Field(default=5, gt=0, le=10)
     resend_api_key: SecretStr | None = Field(default=None, repr=False)
     resend_from_email: str = "onboarding@resend.dev"
+    email_otp_enabled: bool = False
     email_verification_expiration_seconds: int = Field(default=600, gt=0, le=1800)
     email_verification_resend_seconds: int = Field(default=60, gt=0, le=600)
     email_verification_max_requests_per_hour: int = Field(default=5, gt=0, le=20)

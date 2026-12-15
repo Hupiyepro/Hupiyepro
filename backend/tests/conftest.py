@@ -28,6 +28,7 @@ def test_settings(tmp_path) -> Settings:
         jwt_secret_key="unit-test-signing-key-with-at-least-32-characters",
         app_environment="test",
         sms_provider="mock",
+        email_otp_enabled=True,
         media_storage_dir=tmp_path / "media",
     )
 

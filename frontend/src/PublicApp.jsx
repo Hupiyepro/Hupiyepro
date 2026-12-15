@@ -62,13 +62,13 @@ function savePublicPreference(key, value) {
   }
 }
 
-function pageFromPath(pathname) {
+function pageFromPath(pathname, emailOtpEnabled = false) {
   if (pathname.startsWith('/products/')) return 'product'
   if (pathname === '/products') return 'products'
   if (pathname === '/latest') return 'latest'
   if (pathname === '/login') return 'login'
   if (pathname === '/register') return 'register'
-  if (pathname === '/verify-email') return 'verifyEmail'
+  if (pathname === '/verify-email') return emailOtpEnabled ? 'verifyEmail' : 'login'
   if (pathname === '/forgot-password') return 'forgotPassword'
   if (pathname === '/reset-password') return 'resetPassword'
   if (pathname === '/terms') return 'terms'
@@ -192,6 +192,7 @@ function ProductGrid({ products, error, loading, onOpen, onSave, savedIds }) {
 function PublicApp() {
   const [routePath, setRoutePath] = useState(window.location.pathname)
   const [page, setPage] = useState(() => pageFromPath(window.location.pathname))
+  const [emailOtpEnabled, setEmailOtpEnabled] = useState(false)
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [notificationOpen, setNotificationOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -268,6 +269,31 @@ function PublicApp() {
   const t = useCallback((text) => translatePublicText(language, text), [language])
 
   useEffect(() => {
+    if (routePath !== '/verify-email' || emailOtpEnabled) return undefined
+    let active = true
+    publicRequest('/auth/customer/email-verification/status')
+      .then(({ enabled }) => {
+        if (!active) return
+        setEmailOtpEnabled(enabled)
+        if (enabled) {
+          setPage('verifyEmail')
+          return
+        }
+        window.history.replaceState({}, '', '/login')
+        setRoutePath('/login')
+        setPage('login')
+      })
+      .catch((requestError) => {
+        if (!active) return
+        window.history.replaceState({}, '', '/login')
+        setRoutePath('/login')
+        setPage('login')
+        setError(requestError.message)
+      })
+    return () => { active = false }
+  }, [emailOtpEnabled, routePath])
+
+  useEffect(() => {
     if (!filterSheetOpen) return undefined
 
     const filterSheet = filterSheetRef.current
@@ -315,11 +341,12 @@ function PublicApp() {
     savePublicPreference('hubiye.public.language', language)
   }, [language])
 
-  function navigate(path) {
-    const nextPage = pageFromPath(path)
+  function navigate(path, allowEmailOtpRoute = false) {
+    const nextPage = pageFromPath(path, emailOtpEnabled || allowEmailOtpRoute)
+    const nextPath = path === '/verify-email' && nextPage !== 'verifyEmail' ? '/login' : path
     if (['products', 'latest'].includes(nextPage)) setCatalogPage(1)
-    window.history.pushState({}, '', path)
-    setRoutePath(path)
+    window.history.pushState({}, '', nextPath)
+    setRoutePath(nextPath)
     setPage(nextPage)
     setNotificationOpen(false)
     setMobileMenuOpen(false)
@@ -357,7 +384,7 @@ function PublicApp() {
   useEffect(() => {
     const handlePopState = () => {
       const currentPath = window.location.pathname
-      const nextPage = pageFromPath(currentPath)
+      const nextPage = pageFromPath(currentPath, emailOtpEnabled)
       setRoutePath(currentPath)
       setPage(nextPage)
       setNotificationOpen(false)
@@ -368,7 +395,7 @@ function PublicApp() {
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
+  }, [emailOtpEnabled])
 
   const customerRequest = useCallback(async (path, init = {}, currentSession = session) => {
     const send = (accessToken) =>
@@ -767,7 +794,8 @@ function PublicApp() {
       }
       setVerificationEmail(registrationPayload.email)
       setVerificationResendAfterSeconds(payload.resend_after_seconds)
-      navigate('/verify-email')
+      setEmailOtpEnabled(true)
+      navigate('/verify-email', true)
     } catch (requestError) {
       throw new Error(requestError instanceof TypeError
         ? 'Unable to reach HUBIYE. Check the API URL and server status.'
@@ -810,7 +838,8 @@ function PublicApp() {
   function handleEmailVerificationRequired(identifier) {
     setVerificationEmail(identifier.includes('@') ? identifier.trim().toLowerCase() : '')
     setVerificationResendAfterSeconds(0)
-    navigate('/verify-email')
+    setEmailOtpEnabled(true)
+    navigate('/verify-email', true)
   }
 
   async function handleLogout() {

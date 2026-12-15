@@ -857,6 +857,10 @@ class CustomerOtpResponse(BaseModel):
     verification_required: bool = True
 
 
+class EmailOtpStatusResponse(BaseModel):
+    enabled: bool
+
+
 class CustomerEmailVerificationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

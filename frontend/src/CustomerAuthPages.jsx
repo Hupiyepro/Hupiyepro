@@ -100,7 +100,6 @@ export default function CustomerAuthPages({
     confirm_password: '',
     terms_accepted: false,
     privacy_accepted: false,
-    sms_notifications: false,
     remember_me: false,
   })
   const [showRegisterPassword, setShowRegisterPassword] = useState(false)
@@ -221,7 +220,6 @@ export default function CustomerAuthPages({
         confirm_password: register.confirm_password,
         terms_accepted: register.terms_accepted,
         privacy_accepted: register.privacy_accepted,
-        sms_notifications: register.sms_notifications,
         remember_me: rememberMe,
       })
     } catch (error) {
@@ -424,12 +422,8 @@ export default function CustomerAuthPages({
             <input checked={register.privacy_accepted} onChange={(event) => setRegister({ ...register, privacy_accepted: event.target.checked })} required type="checkbox" />
             <span>{t('I have read the')} <a href="/privacy" rel="noreferrer" target="_blank">{t('Privacy Notice')}</a>.</span>
           </label>
-          <label className="auth-consent">
-            <input checked={register.sms_notifications} onChange={(event) => setRegister({ ...register, sms_notifications: event.target.checked })} type="checkbox" />
-            <span>{t('Send me product safety and account updates by SMS (optional).')}</span>
-          </label>
           {formError && <p className="form-error" role="alert"><AlertCircle size={14} /> {formError}</p>}
-          <button aria-busy={busy} className="public-button public-form-submit" disabled={busy} type="submit">{busy ? <><LoaderCircle className="spin" size={17} /> {t('Please wait…')}</> : <>{t('Create account')} <ArrowRight size={17} /></>}</button>
+          <button aria-busy={busy} className="public-button public-form-submit" disabled={busy} type="submit">{busy ? <><LoaderCircle className="spin" size={17} /> {t('Please wait…')}</> : <>{t('Create account').toUpperCase()} <ArrowRight size={17} /></>}</button>
           <SocialSignInNotice />
           <p className="form-switch">{t('Already registered?')} <button onClick={() => onNavigate('/login')} type="button">{t('Sign in')}</button></p>
         </form>

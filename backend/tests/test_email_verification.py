@@ -213,6 +213,18 @@ def test_failed_resend_delivery_does_not_verify_or_create_login_session(
     assert login.status_code == 403
 
 
+def test_email_otp_status_matches_feature_flag(client, test_settings) -> None:
+    test_settings.email_otp_enabled = False
+    disabled = client.get("/api/v1/auth/customer/email-verification/status")
+
+    test_settings.email_otp_enabled = True
+    enabled = client.get("/api/v1/auth/customer/email-verification/status")
+
+    assert disabled.status_code == enabled.status_code == 200
+    assert disabled.json() == {"enabled": False}
+    assert enabled.json() == {"enabled": True}
+
+
 def test_registration_and_customer_login_work_when_email_otp_is_disabled(
     client, db_session, test_settings, monkeypatch
 ) -> None:
@@ -237,6 +249,18 @@ def test_registration_and_customer_login_work_when_email_otp_is_disabled(
         "/api/v1/customer/dashboard",
         headers={"Authorization": f"Bearer {login.json()['access_token']}"},
     )
+    customer_admin_access = client.get(
+        "/api/v1/admin/me",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    logout = client.post(
+        "/api/v1/auth/customer/logout",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    relogin = client.post(
+        "/api/v1/auth/customer/login",
+        json={"identifier": payload["email"], "password": PASSWORD},
+    )
     resend = client.post(
         "/api/v1/auth/customer/email-verification/resend",
         json={"email": payload["email"]},
@@ -249,6 +273,9 @@ def test_registration_and_customer_login_work_when_email_otp_is_disabled(
     assert profile.user.password_hash != PASSWORD
     assert login.status_code == 200
     assert dashboard.status_code == 200
+    assert customer_admin_access.status_code == 403
+    assert logout.status_code == 204
+    assert relogin.status_code == 200
     assert resend.status_code == 202
     assert resend.json()["verification_required"] is False
     assert email_calls == []

@@ -75,6 +75,7 @@ from app.schemas import (
     CustomerRegisterRequest,
     CustomerSavedProductResponse,
     CustomerSessionResponse,
+    EmailOtpStatusResponse,
     PublicCatalogFilters,
     PublicLocation,
     PublicProductBatch,
@@ -287,6 +288,14 @@ def _request_email_verification_code(
         db.commit()
         return False
     return True
+
+
+@customer_auth_router.get(
+    "/email-verification/status",
+    response_model=EmailOtpStatusResponse,
+)
+def customer_email_verification_status(settings: AppSettings) -> EmailOtpStatusResponse:
+    return EmailOtpStatusResponse(enabled=settings.email_otp_enabled)
 
 
 def _send_sms(phone_number: str, otp_code: str, settings: Settings) -> bool:
@@ -557,8 +566,7 @@ def resend_customer_email_verification(
     )
     if (
         settings.email_otp_enabled
-        and
-        user is not None
+        and user is not None
         and user.customer_profile is not None
         and user.customer_profile.email_verified_at is None
     ):

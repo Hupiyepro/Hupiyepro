@@ -28,18 +28,23 @@ than using a race-prone count-based fallback.
 
 The normalized schema covers users, customer profiles, regions and cities,
 product catalogue and batch/serial data, prices, scans, quality inspections,
-alerts, reports, recalls, approval history, and audit events. The initial
-migration seeds only the `ADMIN_GOVERNMENT` and `CUSTOMER` role definitions; it
+alerts, reports, recalls, approval history, and audit events. Migration
+`0013_dynamic_rbac` adds permission and role-permission tables plus staff
+profiles, and seeds the editable example roles and permission catalog. It
+preserves existing users, role assignments, and operational records, marks the
+existing government administrator role as the protected Super Admin role, and
 does not create user accounts or drop existing tables. Stage 2's migration
 preserves legacy products, assigns stable `LEGACY-<UUID>` product codes, and
 maps previously published products to the approved status.
 
-Government product APIs are protected by backend role checks. Product QR
-credentials use unpredictable tokens, are stored as hashes, and activate only
-when the product is approved. Product-level verification also requires a
-passing product-level quality inspection; package verification continues to
-check batch expiry, quality, and inspection. QR images and uploaded product
-images are stored in the configured private media directory.
+Government APIs verify active role scope and assigned permission keys on every
+request; role names do not grant permissions. Super Admin status is stored as a
+protected role attribute. Product QR credentials use unpredictable tokens, are
+stored as hashes, and activate only when the product is approved. Product-level
+verification also requires a passing product-level quality inspection; package
+verification continues to check batch expiry, quality, and inspection. QR
+images and uploaded product images are stored in the configured private media
+directory.
 
 `POST /api/v1/admin/products` accepts product fields as multipart form data and
 requires the image in the `file` field. Product codes and serials are server
@@ -62,30 +67,31 @@ The admin scan list supports `search`, `result`, `scan_type`, `date_from`, and
 customer scans and are excluded from scan totals.
 
 The public catalog returns only active `APPROVED` products. Customer
-registration requires an email address and E.164 phone number; registration
-does not require phone OTP. Phone numbers remain unverified until a supported
-verification flow is completed. Accounts use Argon2 password hashing and
-separate customer login/refresh/logout endpoints. Password recovery uses the
-existing SMS OTP challenge record; codes are HMAC-protected, expire, are
-consumed once, are rate-limited by phone and request IP, and are never returned
-by the API. Use `SMS_PROVIDER=twilio` with credentials in the backend
-environment for SMS. `SMS_PROVIDER=mock` is development/test-only, and
+registration requires an email address and E.164 phone number, and completes
+directly without email or phone verification. Customers choose their own
+passwords; passwords are Argon2-hashed, must be at least eight characters, and
+common/easily guessed passwords are rejected. Login accepts a username,
+registered phone number, or email address. Password changes are available to
+signed-in customers; self-service password recovery is not available. Use
+`SMS_PROVIDER=twilio` with credentials in the backend environment for other
+SMS notifications. `SMS_PROVIDER=mock` is development/test-only, and
 production configuration rejects it.
 
 Customer login accepts the generated username, registered phone number, or
 email address.
 Registration requires a unique server-generated username, both valid contact
-methods, a password of at least 12 characters with mixed case, a number, and a
-symbol, and recorded acceptance of the Terms and Privacy Notice. Login failures
-are rate-limited by IP and lock the account after repeated invalid passwords.
+methods, a password of at least eight characters, and recorded acceptance of
+the Terms and Privacy Notice. Password strength feedback is provided while
+typing, with 12 characters and character variety recommended for a strong
+password. Login failures are rate-limited by IP and lock the account after
+repeated invalid passwords.
 The profile supports name/city edits, password changes, active-session
 listing, and revoking all sessions. “Remember me” controls the lifetime of an
 HttpOnly, SameSite=Lax refresh cookie; access tokens remain in memory. Password
-recovery uses the existing SMS OTP challenge record for a matching phone or an
-email address associated with a phone. Email verification, Google/Apple OAuth,
-verified email/phone changes, single-session revocation, and self-service
-account deletion are not configured and are disclosed as unavailable in the
-customer UI.
+recovery is not available; signed-in customers can change their password.
+Email verification, Google/Apple OAuth, verified email/phone changes,
+single-session revocation, and self-service account deletion are not configured
+and are disclosed as unavailable in the customer UI.
 
 Government administrators can assign a product's public availability using
 `GET`/`PUT /api/v1/admin/products/{product_id}/cities`. Public catalog city and
@@ -167,13 +173,26 @@ The admin command prompts for a password and confirmation without echoing
 either value. Passwords must be at least 12 characters. There are no default
 credentials or public admin-registration endpoint.
 
+For a one-time temporary Government Admin, first configure
+`BOOTSTRAP_GOV_ADMIN_PASSWORD` in the backend's secret environment and, if
+needed, set `BOOTSTRAP_GOV_ADMIN_ROLE_NAME` to the intended existing active
+Government role. The configured `ADMIN_GOVERNMENT` role is protected Super Admin; assigning it
+requires explicit approval through `BOOTSTRAP_GOV_ADMIN_ALLOW_SUPER_ADMIN=true`.
+Otherwise the command refuses to grant Super Admin. After applying migrations,
+run `uv run python -m app.cli bootstrap-gov-admin`. It creates `daahir` only if
+that username is not already present and requires a password change at first
+login. It does not create or grant a role. Remove the bootstrap password from
+the secret environment immediately after use; do not put it in source control
+or command-line arguments.
+
 `GET /api/v1/health/database` checks the configured PostgreSQL connection.
 `POST /api/v1/auth/login` issues short-lived access and rotating refresh JWTs
-after verifying the account password and `ADMIN_GOVERNMENT` role. The API
-stores only a digest of each refresh token. `POST /api/v1/auth/refresh`
+after verifying the account password and an active government-scoped role. The
+API stores only a digest of each refresh token. `POST /api/v1/auth/refresh`
 rotates refresh tokens; `POST /api/v1/auth/logout` revokes the active session.
-Protected admin requests check the account, role, and live session in the
-database. Login failures are audited, repeated account failures lock the
+Protected admin requests check the account, active roles, assigned permissions,
+and live session in the database. Super Admin-only role and staff management
+uses the persisted protected-role flag. Login failures are audited, repeated account failures lock the
 account, and both admin and customer login routes share a 20-failure-per-IP
 limit in a 15-minute window. The IP limit uses the direct request peer; deploy
 behind a reverse proxy only with a trusted source-IP configuration.
@@ -184,6 +203,8 @@ registration, login, refresh, and logout are under `/api/v1/auth/customer`.
 The public product catalog, details, filters, locations, and latest-by-city
 routes are under `/api/v1/public`. Customer profiles, saved products, issue
 reports, password changes, and dashboard data are under `/api/v1/customer`.
+The standalone Mobile Preview / QR Testing and SMS Management dashboard
+modules are removed; product QR workflows and SMS notification services remain.
 
 ### Backend authentication cleanup
 
@@ -198,23 +219,20 @@ reports, password changes, and dashboard data are under `/api/v1/customer`.
   customer refresh no longer accepts a refresh token in the JSON body.
 - Shared datetime and session-revoke helpers remove duplicate logout/revocation
   logic for government and customer sessions.
-- Password recovery is available through
-  `POST /api/v1/auth/customer/password-reset/request` and
-  `POST /api/v1/auth/customer/password-reset/confirm`. It reuses the existing
-  `CUSTOMER_REGISTRATION` OTP challenge purpose and existing challenge table;
-  no registration OTP route, reset table, or database constraint is used or
-  added. Reset codes are delivered through the configured SMS provider and
-  are not returned by the API.
-- The public website register/login UI was not redesigned or altered. The
-  cleanup changed only backend auth mechanics and frontend auth transport code.
-- No database table, column, relationship, constraint, migration, or
-  administrator credential was created or changed.
+- Customer registration creates the account and authenticated session
+  directly; email verification, customer OTP, and OTP password-recovery
+  endpoints are not part of the customer auth flow.
+- Customers can change passwords while signed in. Lost-password recovery is
+  not currently available and is directed to HUBIYE support.
+- Existing OTP challenge models, tables, columns, and historical migrations
+  are retained for data safety; no customer-auth schema migration was added.
+- Customer auth changes do not alter government/admin authentication or
+  business workflows.
 
 ### Phase 5 registration and location support
 
-- Customer registration no longer requests SMS OTP. A phone number remains
-  unverified until a real verification flow exists, and customer login,
-  refresh, and profile access do not mislabel it as verified.
+- Customer registration and login no longer require email or phone verification.
+  Existing verification timestamps are retained and are not changed.
 - City is optional and is sent as `null` when not selected. A selected city is
   validated against the existing `cities` table; the profile stores that city
   ID and derives its region.
@@ -237,15 +255,17 @@ reports, password changes, and dashboard data are under `/api/v1/customer`.
   username or government role; the backend generates the schema-required
   unique username and assigns only the existing `CUSTOMER` role.
 - Email is normalized case-insensitively and both contact values are checked
-  for duplicates. Passwords must be at least 12 characters and include mixed
-  case, a number, and a symbol before they are Argon2-hashed.
+  for duplicates. Customers choose their own passwords; passwords require at
+  least eight characters, reject common/easily guessed values, and are
+  Argon2-hashed. Strength guidance recommends 12 characters and character
+  variety for a Strong rating.
 - Customer login retains the existing phone-or-email identifier, password
   verification, IP rate limiting, account lockout, HttpOnly refresh cookie,
   remembered-session behavior, and protected customer routes. Admin
   authentication remains separate and unchanged.
-- Registration OTP and the `/verify-account` screen are removed. Password
-  recovery continues to use the configured SMS provider and existing OTP
-  challenge storage; development codes are never returned or displayed.
+- Email verification and customer OTP registration, login, and password-reset
+  routes are removed. Customer password reset is not currently available;
+  signed-in customers can change their password from account security settings.
 - The database schema and existing administrator credentials are unchanged.
 
 ### Phase 3 user management and RBAC
@@ -253,18 +273,21 @@ reports, password changes, and dashboard data are under `/api/v1/customer`.
 - Registered customers are listed from existing `users` and `customer_profiles`
   records. The API exposes full name, phone, email, registration date, and
   account status; passwords, hashes, tokens, and security state are never returned.
-- Government user management lists existing users and their database roles.
-  The existing database supports only `ADMIN_GOVERNMENT` and `CUSTOMER`; suggested
-  names such as `SUPER_ADMIN`, `PRODUCT_REVIEWER`, or `READ_ONLY` are not added
-  because the role check constraint does not support them.
-- Government staff can be created, reactivated/suspended, and assigned the
-  existing `ADMIN_GOVERNMENT` or `CUSTOMER` role through protected APIs.
-- Role/status changes are restricted to authorized government administrators,
-  audit logged, and reject self role removal, super-admin suspension/role change,
-  and removal of the final active government administrator.
-- Category-level permissions are displayed for the two existing roles as
-  backend-provided metadata. Editable custom permissions remain unavailable
-  because no permission table or permission relationship exists.
+- The permission catalog is organized by Dashboard, Batch Management, Product
+  Management, Product Approval, QR Code Management, Printing, Customer
+  Management, Reports, Audit Logs, User Management, Role Management, and
+  System Settings, with separate view/create/edit/delete/approve/reject/suspend/
+  print/export/manage actions.
+- Super Admins can create, rename, edit, activate/deactivate, and safely delete
+  custom roles; assigned permissions and important role changes are audited.
+  The four example operational roles are database records and are editable.
+- Super Admins can create and update staff accounts with unique usernames,
+  emails, and phone numbers, assign an active government role, and activate or
+  deactivate access. Passwords are hashed and never returned.
+- Role and staff management endpoints require the persisted Super Admin flag;
+  other government endpoints enforce the permission assignments at request
+  time. Deactivated users lose active sessions. `GET /api/v1/admin/audit-logs`
+  exposes paginated, searchable security events to users with `audit_logs.view`.
 
 ### Phase 4 admin dashboard enhancements
 
@@ -304,11 +327,10 @@ the browser closes. Keep the frontend and API on the same site for the
 SameSite=Lax cookie; a cross-site deployment needs an explicit CSRF design.
 Dashboard statistics, tables, and charts use real API responses. Product
 registration, organization management, batch tracking, QR downloads, city
-availability, and approval workflows use government-only APIs. Stage 3 includes
-customer registration, public search, account dashboard, and product reports.
-Customer account routes include `/login`, `/register`, `/forgot-password`,
-`/reset-password`, `/customer/profile`, and `/customer/security`. Registration
-requires an email and phone but does not depend on government city records.
+availability, and approval workflows use government-only APIs. Stage 3 includes customer registration, public search, account dashboard, and
+product reports. Customer account routes include `/login`, `/register`,
+`/customer/profile`, and `/customer/security`. Registration requires an email
+and phone but does not depend on government city records.
 Stage 4 includes public QR verification, customer scan
 history, and government scan review.
 Stage 5 includes the customer overpricing-report form, official price display,
@@ -330,7 +352,8 @@ migration applied. Never point integration tests at production data.
 
 - Set `APP_ENVIRONMENT=production`, `SMS_PROVIDER=twilio`, and unique
   production-only database/JWT/SMS secrets in the backend environment.
-- Do not enable development OTP or demo seeding in production.
+- Do not enable development/test-only authentication providers or demo seeding
+  in production.
 - Keep uploaded product images and QR files in private durable storage with
   restricted filesystem or object-storage permissions; back up this media
   alongside PostgreSQL.

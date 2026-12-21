@@ -365,3 +365,5 @@ migration applied. Never point integration tests at production data.
 - Do not publish seeded/sample products or prices as government-approved
   records. Register products only with actual product images and authorized
   government review.
+#   H u p i y e p r o 1  
+ 

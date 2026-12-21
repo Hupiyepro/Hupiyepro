@@ -62,15 +62,13 @@ function savePublicPreference(key, value) {
   }
 }
 
-function pageFromPath(pathname, emailOtpEnabled = false) {
+function pageFromPath(pathname) {
   if (pathname.startsWith('/products/')) return 'product'
   if (pathname === '/products') return 'products'
   if (pathname === '/latest') return 'latest'
   if (pathname === '/login') return 'login'
   if (pathname === '/register') return 'register'
-  if (pathname === '/verify-email') return emailOtpEnabled ? 'verifyEmail' : 'login'
-  if (pathname === '/forgot-password') return 'forgotPassword'
-  if (pathname === '/reset-password') return 'resetPassword'
+  if (['/verify-email', '/forgot-password', '/reset-password'].includes(pathname)) return 'login'
   if (pathname === '/terms') return 'terms'
   if (pathname === '/privacy') return 'privacy'
   if (pathname === '/dashboard') return 'dashboard'
@@ -83,6 +81,12 @@ function pageFromPath(pathname, emailOtpEnabled = false) {
   if (pathname === '/about') return 'about'
   if (pathname === '/contact') return 'contact'
   return 'home'
+}
+
+function normalizePublicPath(pathname) {
+  return ['/verify-email', '/forgot-password', '/reset-password'].includes(pathname)
+    ? '/login'
+    : pathname
 }
 
 async function publicRequest(path, init = {}) {
@@ -190,9 +194,8 @@ function ProductGrid({ products, error, loading, onOpen, onSave, savedIds }) {
 }
 
 function PublicApp() {
-  const [routePath, setRoutePath] = useState(window.location.pathname)
-  const [page, setPage] = useState(() => pageFromPath(window.location.pathname))
-  const [emailOtpEnabled, setEmailOtpEnabled] = useState(false)
+  const [routePath, setRoutePath] = useState(() => normalizePublicPath(window.location.pathname))
+  const [page, setPage] = useState(() => pageFromPath(normalizePublicPath(window.location.pathname)))
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [notificationOpen, setNotificationOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -258,8 +261,6 @@ function PublicApp() {
   const [scanHistoryPage, setScanHistoryPage] = useState(1)
   const [scanHistoryLoadedKey, setScanHistoryLoadedKey] = useState('')
   const [notice, setNotice] = useState('')
-  const [verificationEmail, setVerificationEmail] = useState('')
-  const [verificationResendAfterSeconds, setVerificationResendAfterSeconds] = useState(0)
   const [theme, setTheme] = useState(() => {
     return loadPublicPreference('hubiye.public.theme', ['light', 'dark'], 'light')
   })
@@ -269,29 +270,10 @@ function PublicApp() {
   const t = useCallback((text) => translatePublicText(language, text), [language])
 
   useEffect(() => {
-    if (routePath !== '/verify-email' || emailOtpEnabled) return undefined
-    let active = true
-    publicRequest('/auth/customer/email-verification/status')
-      .then(({ enabled }) => {
-        if (!active) return
-        setEmailOtpEnabled(enabled)
-        if (enabled) {
-          setPage('verifyEmail')
-          return
-        }
-        window.history.replaceState({}, '', '/login')
-        setRoutePath('/login')
-        setPage('login')
-      })
-      .catch((requestError) => {
-        if (!active) return
-        window.history.replaceState({}, '', '/login')
-        setRoutePath('/login')
-        setPage('login')
-        setError(requestError.message)
-      })
-    return () => { active = false }
-  }, [emailOtpEnabled, routePath])
+    if (window.location.pathname !== routePath) {
+      window.history.replaceState({}, '', routePath)
+    }
+  }, [routePath])
 
   useEffect(() => {
     if (!filterSheetOpen) return undefined
@@ -341,9 +323,11 @@ function PublicApp() {
     savePublicPreference('hubiye.public.language', language)
   }, [language])
 
-  function navigate(path, allowEmailOtpRoute = false) {
-    const nextPage = pageFromPath(path, emailOtpEnabled || allowEmailOtpRoute)
-    const nextPath = path === '/verify-email' && nextPage !== 'verifyEmail' ? '/login' : path
+  function navigate(path) {
+    const nextPage = pageFromPath(path)
+    const nextPath = ['/verify-email', '/forgot-password', '/reset-password'].includes(path)
+      ? '/login'
+      : path
     if (['products', 'latest'].includes(nextPage)) setCatalogPage(1)
     window.history.pushState({}, '', nextPath)
     setRoutePath(nextPath)
@@ -384,8 +368,10 @@ function PublicApp() {
   useEffect(() => {
     const handlePopState = () => {
       const currentPath = window.location.pathname
-      const nextPage = pageFromPath(currentPath, emailOtpEnabled)
-      setRoutePath(currentPath)
+      const nextPath = normalizePublicPath(currentPath)
+      const nextPage = pageFromPath(nextPath)
+      if (nextPath !== currentPath) window.history.replaceState({}, '', nextPath)
+      setRoutePath(nextPath)
       setPage(nextPage)
       setNotificationOpen(false)
       setMobileMenuOpen(false)
@@ -395,7 +381,7 @@ function PublicApp() {
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [emailOtpEnabled])
+  }, [])
 
   const customerRequest = useCallback(async (path, init = {}, currentSession = session) => {
     const send = (accessToken) =>
@@ -743,36 +729,6 @@ function PublicApp() {
     }
   }
 
-  async function requestPasswordReset(identifier) {
-    setError('')
-    try {
-      return await publicRequest('/auth/customer/password-reset/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: identifier.trim() }),
-      })
-    } catch (requestError) {
-      throw new Error(requestError instanceof TypeError
-        ? 'Unable to reach HUBIYE. Check the API URL and server status.'
-        : requestError.message)
-    }
-  }
-
-  async function resetPassword(payload) {
-    setError('')
-    try {
-      return await publicRequest('/auth/customer/password-reset/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-    } catch (requestError) {
-      throw new Error(requestError instanceof TypeError
-        ? 'Unable to reach HUBIYE. Check the API URL and server status.'
-        : requestError.message)
-    }
-  }
-
   async function handleRegister(registration) {
     setError('')
     try {
@@ -789,57 +745,12 @@ function PublicApp() {
         await finishCustomerSignIn(payload)
         return
       }
-      if (payload.verification_required === false) {
-        throw new Error(payload.message)
-      }
-      setVerificationEmail(registrationPayload.email)
-      setVerificationResendAfterSeconds(payload.resend_after_seconds)
-      setEmailOtpEnabled(true)
-      navigate('/verify-email', true)
+      throw new Error('Registration succeeded but sign-in could not be established.')
     } catch (requestError) {
       throw new Error(requestError instanceof TypeError
         ? 'Unable to reach HUBIYE. Check the API URL and server status.'
         : requestError.message)
     }
-  }
-
-  async function resendEmailVerification(email) {
-    setError('')
-    try {
-      const { payload } = await customerRequest(
-        '/auth/customer/email-verification/resend',
-        { method: 'POST', body: JSON.stringify({ email }) },
-        null,
-      )
-      setVerificationResendAfterSeconds(payload.resend_after_seconds)
-      return payload
-    } catch (requestError) {
-      throw new Error(requestError instanceof TypeError
-        ? 'Unable to reach HUBIYE. Check the API URL and server status.'
-        : requestError.message)
-    }
-  }
-
-  async function verifyCustomerEmail(payload) {
-    setError('')
-    try {
-      return await customerRequest(
-        '/auth/customer/email-verification/verify',
-        { method: 'POST', body: JSON.stringify(payload) },
-        null,
-      )
-    } catch (requestError) {
-      throw new Error(requestError instanceof TypeError
-        ? 'Unable to reach HUBIYE. Check the API URL and server status.'
-        : requestError.message)
-    }
-  }
-
-  function handleEmailVerificationRequired(identifier) {
-    setVerificationEmail(identifier.includes('@') ? identifier.trim().toLowerCase() : '')
-    setVerificationResendAfterSeconds(0)
-    setEmailOtpEnabled(true)
-    navigate('/verify-email', true)
   }
 
   async function handleLogout() {
@@ -1126,9 +1037,6 @@ function PublicApp() {
   const isCustomerAuthPage = [
     'login',
     'register',
-    'verifyEmail',
-    'forgotPassword',
-    'resetPassword',
     'terms',
     'privacy',
   ].includes(page) || (['dashboard', 'profile', 'security'].includes(page) && !session)
@@ -1786,17 +1694,9 @@ function PublicApp() {
           <CustomerAuthPages
             key={page}
             onLogin={handleLogin}
-            onEmailVerificationRequired={handleEmailVerificationRequired}
-            onEmailVerificationResend={resendEmailVerification}
-            onEmailVerificationVerify={verifyCustomerEmail}
-            onVerificationEmailChange={setVerificationEmail}
             onNavigate={navigate}
             onRegister={handleRegister}
-            onRequestPasswordReset={requestPasswordReset}
-            onResetPassword={resetPassword}
             page={page}
-            verificationEmail={verificationEmail}
-            verificationResendAfterSeconds={verificationResendAfterSeconds}
           />
         )}
 
@@ -1877,7 +1777,7 @@ function PublicApp() {
               <form className="customer-panel report-form" onSubmit={handlePasswordChange}>
                 <h2><LockKeyhole size={18} /> {t('Change password')}</h2>
                 <label>{t('Current password')}<input autoComplete="current-password" onChange={(event) => setPasswordForm({ ...passwordForm, current_password: event.target.value })} required type="password" value={passwordForm.current_password} /></label>
-                <label>{t('New password')}<input autoComplete="new-password" minLength="10" onChange={(event) => setPasswordForm({ ...passwordForm, new_password: event.target.value })} required type="password" value={passwordForm.new_password} /></label>
+                <label>{t('New password')}<input autoComplete="new-password" minLength="8" onChange={(event) => setPasswordForm({ ...passwordForm, new_password: event.target.value })} required type="password" value={passwordForm.new_password} /></label>
                 <button className="public-button public-button-small" type="submit">{t('Update password')}</button>
               </form>
               <article className="customer-panel active-sessions-panel">
@@ -1895,7 +1795,7 @@ function PublicApp() {
               </article>
               <article className="customer-panel security-limitations">
                 <h2>{t('Account recovery')}</h2>
-                <p>{t('Password reset links, email/SMS recovery codes, sign-out-one-session, and self-service account deletion are not supported by the existing backend. No recovery request or deletion will be simulated.')}</p>
+                <p>{t('Self-service password recovery and account deletion are not currently available. Contact HUBIYE support for assistance.')}</p>
                 <button className="public-text-link" onClick={() => navigate('/contact')} type="button">{t('Contact HUBIYE support')} <ArrowRight size={15} /></button>
               </article>
             </div>

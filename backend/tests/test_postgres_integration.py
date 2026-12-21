@@ -69,7 +69,13 @@ def test_postgresql_connection_and_latest_stage_migrations() -> None:
         "customer_saved_products",
         "product_cities",
     } <= tables
-    assert roles == {"ADMIN_GOVERNMENT", "CUSTOMER"}
+    assert {"ADMIN_GOVERNMENT", "CUSTOMER"} <= roles
+    assert {
+        "Batch & Product Creator",
+        "Product Approval Officer",
+        "Batch & Product Printer",
+        "Quality Inspector / Supervisor",
+    } <= roles
 
 
 def test_postgresql_admin_login_authorization_and_logout() -> None:

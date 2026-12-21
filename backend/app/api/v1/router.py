@@ -16,7 +16,6 @@ from app.api.v1.pricing import admin_router as pricing_admin_router
 from app.api.v1.pricing import customer_router as pricing_customer_router
 from app.api.v1.products import router as products_router
 from app.api.v1.registration_batches import router as registration_batches_router
-from app.api.v1.sms import router as sms_router
 from app.api.v1.verification import router as verification_router
 from app.database import get_db
 
@@ -29,7 +28,6 @@ router.include_router(admin_router)
 router.include_router(products_router)
 router.include_router(registration_batches_router)
 router.include_router(verification_router)
-router.include_router(sms_router)
 router.include_router(pricing_admin_router)
 router.include_router(pricing_customer_router)
 

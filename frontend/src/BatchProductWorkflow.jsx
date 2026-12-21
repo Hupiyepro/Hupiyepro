@@ -95,7 +95,7 @@ function SubmitterPicker({
       setSearchError('')
       try {
         const result = await apiRequest(
-          `/admin/users?page_size=100&search=${encodeURIComponent(term)}`,
+          `/admin/batch-submitters?page_size=100&search=${encodeURIComponent(term)}`,
           {},
           session,
           setSession,

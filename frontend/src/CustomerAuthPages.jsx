@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Check,
   Eye,
   EyeOff,
   LockKeyhole,
@@ -14,22 +15,11 @@ import {
 } from 'lucide-react'
 import { usePublicPreferences } from './PublicPreferencesContext.js'
 import BrandLogo from './BrandLogo.jsx'
+import { evaluatePasswordStrength } from './passwordStrength.js'
 
 function AuthBrandLogo() {
   const { theme } = usePublicPreferences()
   return <BrandLogo className="auth-brand-logo" surface={theme === 'dark' ? 'green' : 'light'} />
-}
-
-function passwordStrength(password, t) {
-  if (!password) return { score: 0, label: t('Enter a password') }
-  const score = [
-    password.length >= 10,
-    /[a-z]/.test(password) && /[A-Z]/.test(password),
-    /\d/.test(password),
-    /[^A-Za-z0-9]/.test(password),
-  ].filter(Boolean).length
-  const labels = ['Weak', 'Fair', 'Good', 'Strong'].map(t)
-  return { score, label: labels[score - 1] || 'Weak' }
 }
 
 function SocialSignInNotice() {
@@ -55,16 +45,16 @@ function LegalPage({ page, onNavigate }) {
       <h1>{t(isPrivacy ? 'Privacy notice' : 'Terms of use')}</h1>
       {isPrivacy ? (
         <div className="auth-legal-copy">
-          <p>{t('Customer accounts store your name, unique username, phone number, verified email, city, and a password hash. Phone numbers are not marked verified during registration.')}</p>
+          <p>{t('Customer accounts store your name, unique username, phone number, email, city, and a secure password hash. Phone and email verification are not required for registration or login.')}</p>
           <p>{t('When you use HUBIYE, the system may also store your login sessions, product scans, saved products, and reports you submit. Government staff with authorized access may review reports and security audit events.')}</p>
-          <p>{t('Email addresses must be verified before a customer can sign in. Passwords and one-time codes are not stored in plaintext. Do not use an email address you do not control.')}</p>
-          <p>{t('The application does not currently provide self-service account deletion or an email/phone change verification flow. Contact HUBIYE support for account requests.')}</p>
+          <p>{t('Passwords are never stored in plaintext. Use an email address you control and choose a password that is difficult to guess.')}</p>
+          <p>{t('The application does not currently provide self-service account deletion, password recovery, or an email/phone change flow. Contact HUBIYE support for account requests.')}</p>
         </div>
       ) : (
         <div className="auth-legal-copy">
-          <p>{t('Use your customer account only for your own activity. Keep your password and verification codes private, and report product concerns truthfully.')}</p>
+          <p>{t('Use your customer account only for your own activity. Keep your password private, and report product concerns truthfully.')}</p>
           <p>{t('HUBIYE product verification reflects the government records available when a QR code is checked. A database result cannot by itself prove the physical package is authentic, safe, or untampered.')}</p>
-          <p>{t('Customer registration requires an email address and phone number. Phone numbers are not marked verified unless a verification flow is completed.')}</p>
+          <p>{t('Customer registration requires an email address and phone number. No additional verification step is required.')}</p>
           <p>{t('Registration records that you accepted these terms and the privacy notice in the existing security audit log.')}</p>
         </div>
       )}
@@ -76,16 +66,8 @@ function LegalPage({ page, onNavigate }) {
 export default function CustomerAuthPages({
   page,
   onLogin,
-  onEmailVerificationRequired,
-  onEmailVerificationResend,
-  onEmailVerificationVerify,
-  onVerificationEmailChange,
-  onRequestPasswordReset,
   onRegister,
-  onResetPassword,
   onNavigate,
-  verificationEmail,
-  verificationResendAfterSeconds = 0,
 }) {
   const { t } = usePublicPreferences()
   const [busy, setBusy] = useState(false)
@@ -104,23 +86,7 @@ export default function CustomerAuthPages({
   })
   const [showRegisterPassword, setShowRegisterPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
-  const [passwordResetIdentifier, setPasswordResetIdentifier] = useState('')
-  const [passwordResetOtp, setPasswordResetOtp] = useState('')
-  const [passwordResetPassword, setPasswordResetPassword] = useState('')
-  const [passwordResetConfirm, setPasswordResetConfirm] = useState('')
-  const [passwordResetMessage, setPasswordResetMessage] = useState('')
-  const [emailVerificationCode, setEmailVerificationCode] = useState('')
-  const [emailVerificationMessage, setEmailVerificationMessage] = useState('')
-  const [emailVerified, setEmailVerified] = useState(false)
-  const [resendSeconds, setResendSeconds] = useState(verificationResendAfterSeconds)
-
-  useEffect(() => {
-    if (page !== 'verifyEmail' || resendSeconds <= 0) return undefined
-    const timer = window.setTimeout(() => setResendSeconds((seconds) => Math.max(0, seconds - 1)), 1000)
-    return () => window.clearTimeout(timer)
-  }, [page, resendSeconds])
-
-  const strength = passwordStrength(register.password, t)
+  const strength = evaluatePasswordStrength(register.password)
 
   async function submitLogin(event) {
     event.preventDefault()
@@ -128,45 +94,6 @@ export default function CustomerAuthPages({
     setFormError('')
     try {
       await onLogin({ ...login, identifier: login.identifier.trim() })
-    } catch (error) {
-      if (error.message === 'Email verification is required before you can sign in.') {
-        setFormError('')
-        onEmailVerificationRequired(login.identifier.trim())
-      } else {
-        setFormError(t(error.message))
-      }
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function submitEmailVerification(event) {
-    event.preventDefault()
-    setBusy(true)
-    setFormError('')
-    setEmailVerificationMessage('')
-    try {
-      const result = await onEmailVerificationVerify({
-        email: verificationEmail.trim().toLowerCase(),
-        otp_code: emailVerificationCode,
-      })
-      setEmailVerified(true)
-      setEmailVerificationMessage(t(result.message))
-    } catch (error) {
-      setFormError(t(error.message))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function resendEmailVerification() {
-    setBusy(true)
-    setFormError('')
-    setEmailVerificationMessage('')
-    try {
-      const result = await onEmailVerificationResend(verificationEmail.trim().toLowerCase())
-      setEmailVerificationMessage(t(result.message))
-      setResendSeconds(result.resend_after_seconds)
     } catch (error) {
       setFormError(t(error.message))
     } finally {
@@ -199,14 +126,12 @@ export default function CustomerAuthPages({
       setFormError(t('The passwords do not match.'))
       return
     }
-    if (
-      register.password.length < 12
-      || !/[a-z]/.test(register.password)
-      || !/[A-Z]/.test(register.password)
-      || !/\d/.test(register.password)
-      || !/[^A-Za-z0-9]/.test(register.password)
-    ) {
-      setFormError(t('Use at least 12 characters with uppercase and lowercase letters, a number, and a symbol.'))
+    if (register.password.length < 8) {
+      setFormError(t('Use at least 8 characters.'))
+      return
+    }
+    if (!strength.requirements.find((item) => item.key === 'Not common or easily guessed').met) {
+      setFormError(t('Choose a password that is not common or easily guessed.'))
       return
     }
     setBusy(true)
@@ -227,151 +152,6 @@ export default function CustomerAuthPages({
     } finally {
       setBusy(false)
     }
-  }
-
-  async function submitPasswordResetRequest(event) {
-    event.preventDefault()
-    setBusy(true)
-    setFormError('')
-    setPasswordResetMessage('')
-    try {
-      const result = await onRequestPasswordReset(passwordResetIdentifier)
-      setPasswordResetMessage(t(result.message))
-    } catch (error) {
-      setFormError(t(error.message))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function submitPasswordResetConfirm(event) {
-    event.preventDefault()
-    setBusy(true)
-    setFormError('')
-    setPasswordResetMessage('')
-    if (passwordResetPassword !== passwordResetConfirm) {
-      setBusy(false)
-      setFormError(t('The passwords do not match.'))
-      return
-    }
-    try {
-      const result = await onResetPassword({
-        identifier: passwordResetIdentifier.trim(),
-        otp_code: passwordResetOtp,
-        new_password: passwordResetPassword,
-        confirm_password: passwordResetConfirm,
-      })
-      setPasswordResetMessage(t(result.message))
-    } catch (error) {
-      setFormError(t(error.message))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  if (page === 'forgotPassword') {
-    return (
-      <section className="auth-page">
-        <div className="auth-aside">
-          <AuthBrandLogo />
-          <span className="public-eyebrow">{t('CUSTOMER ACCOUNT')}</span>
-          <h1>{t('Password recovery')}</h1>
-          <p>{t('Request a verification code for the phone number associated with your customer account.')}</p>
-        </div>
-        <form className="public-form-card" onSubmit={submitPasswordResetRequest}>
-          <span className="public-eyebrow">{t('FORGOT PASSWORD')}</span>
-          <h2>{t('Find your account')}</h2>
-          <p>{t('Enter an email address or phone number. HUBIYE will not disclose whether an account exists.')}</p>
-          <label>
-            <span>{t('Email or phone number')}</span>
-            <div className="form-input-icon"><Mail size={17} /><input autoComplete="username" onChange={(event) => setPasswordResetIdentifier(event.target.value)} placeholder={t('you@example.com or +252…')} required value={passwordResetIdentifier} /></div>
-          </label>
-          {passwordResetMessage && <p className="otp-info" role="status">{passwordResetMessage}</p>}
-          {formError && <p className="form-error" role="alert"><AlertCircle size={14} /> {formError}</p>}
-          <button aria-busy={busy} className="public-button public-form-submit" disabled={busy} type="submit">{busy ? <><LoaderCircle className="spin" size={17} /> {t('Please wait…')}</> : <>{t('Send recovery code')} <ArrowRight size={17} /></>}</button>
-          {passwordResetMessage && <button className="text-button" onClick={() => onNavigate('/reset-password')} type="button">{t('Continue to reset password')}</button>}
-          <button className="text-button" onClick={() => onNavigate('/login')} type="button">{t('Return to customer login')}</button>
-        </form>
-      </section>
-    )
-  }
-
-  if (page === 'resetPassword') {
-    return (
-      <section className="auth-page">
-        <div className="auth-aside">
-          <AuthBrandLogo />
-          <span className="public-eyebrow">{t('CUSTOMER ACCOUNT')}</span>
-          <h1>{t('Reset password')}</h1>
-          <p>{t('Enter the recovery code and choose a new password.')}</p>
-        </div>
-        <form className="public-form-card" onSubmit={submitPasswordResetConfirm}>
-          <span className="public-eyebrow">{t('PASSWORD RESET')}</span>
-          <h2>{t('Create a new password')}</h2>
-          <label>
-            <span>{t('Email or phone number')}</span>
-            <div className="form-input-icon"><Mail size={17} /><input autoComplete="username" onChange={(event) => setPasswordResetIdentifier(event.target.value)} required value={passwordResetIdentifier} /></div>
-          </label>
-          <label>
-            <span>{t('Verification code')}</span>
-            <div className="form-input-icon"><ShieldCheck size={17} /><input autoComplete="one-time-code" inputMode="numeric" maxLength="6" onChange={(event) => setPasswordResetOtp(event.target.value.replace(/\D/g, ''))} pattern="\d{6}" required value={passwordResetOtp} /></div>
-          </label>
-          <label>
-            <span>{t('New password')}</span>
-            <div className="form-input-icon password-input"><LockKeyhole size={17} /><input autoComplete="new-password" minLength="10" onChange={(event) => setPasswordResetPassword(event.target.value)} required type={showRegisterPassword ? 'text' : 'password'} value={passwordResetPassword} /><button aria-label={t(showRegisterPassword ? 'Hide password' : 'Show password')} onClick={() => setShowRegisterPassword((shown) => !shown)} type="button">{showRegisterPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
-          </label>
-          <label>
-            <span>{t('Confirm new password')}</span>
-            <div className="form-input-icon password-input"><LockKeyhole size={17} /><input autoComplete="new-password" minLength="10" onChange={(event) => setPasswordResetConfirm(event.target.value)} required type={showConfirmPassword ? 'text' : 'password'} value={passwordResetConfirm} /><button aria-label={t(showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password')} onClick={() => setShowConfirmPassword((shown) => !shown)} type="button">{showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
-          </label>
-          {passwordResetMessage && <p className="otp-info" role="status">{passwordResetMessage}</p>}
-          {formError && <p className="form-error" role="alert"><AlertCircle size={14} /> {formError}</p>}
-          <button aria-busy={busy} className="public-button public-form-submit" disabled={busy} type="submit">{busy ? <><LoaderCircle className="spin" size={17} /> {t('Please wait…')}</> : <>{t('Reset password')} <ArrowRight size={17} /></>}</button>
-          {passwordResetMessage && <button className="text-button" onClick={() => onNavigate('/login')} type="button">{t('Return to customer login')}</button>}
-        </form>
-      </section>
-    )
-  }
-
-  if (page === 'verifyEmail') {
-    return (
-      <section className="auth-page">
-        <div className="auth-aside">
-          <AuthBrandLogo />
-          <span className="public-eyebrow">{t('CUSTOMER ACCOUNT')}</span>
-          <h1>{t('Verify your email address.')}</h1>
-          <p>{t('Enter the six-digit code sent to your email. The code expires after 10 minutes.')}</p>
-          <div className="auth-aside-note"><Mail size={19} /> {t('If you did not request an account, you can ignore the verification email.')}</div>
-        </div>
-        <form className="public-form-card" onSubmit={submitEmailVerification}>
-          <span className="public-eyebrow">{t('EMAIL VERIFICATION')}</span>
-          <h2>{emailVerified ? t('Email verified') : t('Check your inbox')}</h2>
-          {emailVerified ? (
-            <>
-              {emailVerificationMessage && <p className="otp-info" role="status">{emailVerificationMessage}</p>}
-              <button className="public-button public-form-submit" onClick={() => onNavigate('/login')} type="button">{t('Go to customer login')} <ArrowRight size={17} /></button>
-            </>
-          ) : (
-            <>
-              <p>{t('Use the code from your HUBIYE PRO verification email. If no code arrives, you can request another.')}</p>
-              <label>
-                <span>{t('Email address')}</span>
-                <div className="form-input-icon"><Mail size={17} /><input autoComplete="email" onChange={(event) => onVerificationEmailChange(event.target.value)} required type="email" value={verificationEmail} /></div>
-              </label>
-              <label>
-                <span>{t('Six-digit verification code')}</span>
-                <div className="form-input-icon"><ShieldCheck size={17} /><input autoComplete="one-time-code" inputMode="numeric" maxLength={6} onChange={(event) => setEmailVerificationCode(event.target.value.replace(/\D/g, ''))} pattern="\d{6}" required value={emailVerificationCode} /></div>
-              </label>
-              {emailVerificationMessage && <p className="otp-info" role="status">{emailVerificationMessage}</p>}
-              {formError && <p className="form-error" role="alert"><AlertCircle size={14} /> {formError}</p>}
-              <button aria-busy={busy} className="public-button public-form-submit" disabled={busy} type="submit">{busy ? <><LoaderCircle className="spin" size={17} /> {t('Please wait…')}</> : <>{t('Verify email')} <ArrowRight size={17} /></>}</button>
-              <button className="text-button" disabled={busy || resendSeconds > 0} onClick={resendEmailVerification} type="button">{resendSeconds > 0 ? t('Request another code in {seconds}s').replace('{seconds}', String(resendSeconds)) : t('Resend verification code')}</button>
-              <button className="text-button" onClick={() => onNavigate('/login')} type="button">{t('Return to customer login')}</button>
-            </>
-          )}
-        </form>
-      </section>
-    )
   }
 
   if (page === 'terms' || page === 'privacy') {
@@ -407,12 +187,22 @@ export default function CustomerAuthPages({
           </label>
           <label>
             <span>{t('Password')}</span>
-            <div className="form-input-icon password-input"><LockKeyhole size={17} /><input autoComplete="new-password" minLength="12" onChange={(event) => setRegister({ ...register, password: event.target.value })} required type={showRegisterPassword ? 'text' : 'password'} value={register.password} /><button aria-label={t(showRegisterPassword ? 'Hide password' : 'Show password')} onClick={() => setShowRegisterPassword((shown) => !shown)} type="button">{showRegisterPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
-            <span className={`password-strength strength-${strength.score}`}><span><i /></span>{strength.label}</span>
+            <div className="form-input-icon password-input"><LockKeyhole size={17} /><input autoComplete="new-password" minLength="8" onChange={(event) => setRegister({ ...register, password: event.target.value })} required type={showRegisterPassword ? 'text' : 'password'} value={register.password} /><button aria-label={t(showRegisterPassword ? 'Hide password' : 'Show password')} onClick={() => setShowRegisterPassword((shown) => !shown)} type="button">{showRegisterPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
+            <div className={`password-strength strength-${strength.score}`} role="meter" aria-valuemin="0" aria-valuemax="4" aria-valuenow={strength.score} aria-label={t('Password strength')}>
+              <span><i /></span><strong>{t(strength.label)}</strong>
+            </div>
+            <ul className="password-requirements" aria-label={t('Password requirements')}>
+              {strength.requirements.map((requirement) => (
+                <li className={requirement.met ? 'requirement-met' : ''} key={requirement.key}>
+                  <Check aria-hidden="true" size={14} /> {t(requirement.key)}
+                </li>
+              ))}
+            </ul>
+            {strength.message && <small className="password-strength-message">{t(strength.message)}</small>}
           </label>
           <label>
             <span>{t('Confirm password')}</span>
-            <div className="form-input-icon password-input"><LockKeyhole size={17} /><input autoComplete="new-password" minLength="12" onChange={(event) => setRegister({ ...register, confirm_password: event.target.value })} required type={showConfirmPassword ? 'text' : 'password'} value={register.confirm_password} /><button aria-label={t(showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password')} onClick={() => setShowConfirmPassword((shown) => !shown)} type="button">{showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
+            <div className="form-input-icon password-input"><LockKeyhole size={17} /><input autoComplete="new-password" minLength="8" onChange={(event) => setRegister({ ...register, confirm_password: event.target.value })} required type={showConfirmPassword ? 'text' : 'password'} value={register.confirm_password} /><button aria-label={t(showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password')} onClick={() => setShowConfirmPassword((shown) => !shown)} type="button">{showConfirmPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
           </label>
           <label className="auth-consent">
             <input checked={register.terms_accepted} onChange={(event) => setRegister({ ...register, terms_accepted: event.target.checked })} required type="checkbox" />
@@ -454,7 +244,7 @@ export default function CustomerAuthPages({
         </label>
         <div className="auth-form-options">
           <label className="auth-consent"><input checked={login.remember_me} onChange={(event) => setLogin({ ...login, remember_me: event.target.checked })} type="checkbox" /><span>{t('Remember me on this device')}</span></label>
-          <button className="text-button" onClick={() => onNavigate('/forgot-password')} type="button">{t('Forgot password?')}</button>
+          <span className="auth-recovery-note">{t('Contact HUBIYE support if you cannot access your account.')}</span>
         </div>
         {formError && <p className="form-error" role="alert"><AlertCircle size={14} /> {formError}</p>}
         <button aria-busy={busy} className="public-button public-form-submit" disabled={busy} type="submit">

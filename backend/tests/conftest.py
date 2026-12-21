@@ -28,7 +28,6 @@ def test_settings(tmp_path) -> Settings:
         jwt_secret_key="unit-test-signing-key-with-at-least-32-characters",
         app_environment="test",
         sms_provider="mock",
-        email_otp_enabled=True,
         media_storage_dir=tmp_path / "media",
     )
 
@@ -64,17 +63,8 @@ def db_session(database) -> Session:
 
 
 @pytest.fixture
-def client(database, test_settings, monkeypatch):
+def client(database, test_settings):
     session_factory = sessionmaker(bind=database, expire_on_commit=False)
-    email_outbox: dict[str, list[str]] = {}
-
-    def capture_verification_email(email: str, otp_code: str, _settings: Settings) -> None:
-        email_outbox.setdefault(email, []).append(otp_code)
-
-    monkeypatch.setattr(
-        "app.api.v1.customers.send_verification_email",
-        capture_verification_email,
-    )
 
     def override_get_db():
         with session_factory() as session:
@@ -83,6 +73,5 @@ def client(database, test_settings, monkeypatch):
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_settings] = lambda: test_settings
     with TestClient(app) as test_client:
-        test_client.test_email_outbox = email_outbox
         yield test_client
     app.dependency_overrides.clear()

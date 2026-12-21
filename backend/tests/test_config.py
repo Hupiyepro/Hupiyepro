@@ -5,27 +5,6 @@ from sqlalchemy.engine import make_url
 from app.config import Settings
 
 
-def test_email_otp_is_disabled_by_default() -> None:
-    settings = Settings(
-        _env_file=None,
-        database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
-        jwt_secret_key="configuration-test-secret-value-at-least-32",
-    )
-
-    assert settings.email_otp_enabled is False
-
-
-def test_email_otp_can_be_enabled_from_environment(monkeypatch) -> None:
-    monkeypatch.setenv("EMAIL_OTP_ENABLED", "true")
-    settings = Settings(
-        _env_file=None,
-        database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
-        jwt_secret_key="configuration-test-secret-value-at-least-32",
-    )
-
-    assert settings.email_otp_enabled is True
-
-
 def test_settings_builds_safe_postgresql_url_from_db_fields() -> None:
     password = "p@ss:/word"
     settings = Settings(

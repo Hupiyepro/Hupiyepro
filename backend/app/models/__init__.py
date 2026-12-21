@@ -26,7 +26,15 @@ from app.models.catalog import (
 )
 from app.models.customer import CustomerSavedProduct, EmailVerificationChallenge, PhoneOtpChallenge
 from app.models.geography import City, Region
-from app.models.identity import CustomerProfile, Role, User, user_roles
+from app.models.identity import (
+    CustomerProfile,
+    Permission,
+    Role,
+    StaffProfile,
+    User,
+    role_permissions,
+    user_roles,
+)
 
 __all__ = [
     "AuditLog",
@@ -41,6 +49,7 @@ __all__ = [
     "EmailVerificationChallenge",
     "Importer",
     "Manufacturer",
+    "Permission",
     "PhoneOtpChallenge",
     "Product",
     "ProductApprovalHistory",
@@ -59,6 +68,8 @@ __all__ = [
     "Role",
     "SecurityAlert",
     "SmsLog",
+    "StaffProfile",
     "User",
+    "role_permissions",
     "user_roles",
 ]

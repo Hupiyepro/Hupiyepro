@@ -2348,6 +2348,148 @@ button {
   }
 }
 
+#root .dashboard-layout .um-create-form :is(select, textarea),
+#root .dashboard-layout .um-toolbar :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--gov-border);
+  border-radius: 10px;
+  background: #FFFFFF;
+  color: var(--gov-text);
+  padding: 8px 10px;
+  font: inherit;
+}
+
+#root .dashboard-layout .um-create-form textarea {
+  resize: vertical;
+}
+
+#root .dashboard-layout .um-role-editor {
+  width: min(760px, 100%);
+}
+
+#root .dashboard-layout .um-permission-picker {
+  max-height: 42vh;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--gov-border);
+  border-radius: 12px;
+}
+
+#root .dashboard-layout .um-permission-picker h3,
+#root .dashboard-layout .um-role-detail-permissions h3 {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+#root .dashboard-layout .um-permission-picker fieldset {
+  margin: 0 0 10px;
+  padding: 10px;
+  border: 1px solid var(--gov-border);
+  border-radius: 10px;
+}
+
+#root .dashboard-layout .um-permission-picker legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+#root .dashboard-layout .um-permission-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 7px;
+}
+
+#root .dashboard-layout .um-permission-options label {
+  display: flex;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 7px;
+  padding: 6px;
+  border-radius: 8px;
+  background: rgba(3, 68, 15, 0.045);
+}
+
+#root .dashboard-layout .um-permission-options input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--gov-green);
+}
+
+#root .dashboard-layout .um-role-detail-permissions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+#root .dashboard-layout .um-role-detail-permissions h3 {
+  grid-column: 1 / -1;
+}
+
+#root .dashboard-layout .um-role-detail-permissions > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px;
+  border-radius: 8px;
+  background: rgba(3, 68, 15, 0.05);
+  font-size: 11px;
+}
+
+#root .dashboard-layout .um-role-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 230px;
+}
+
+#root .dashboard-layout .audit-logs-page details {
+  min-width: 180px;
+}
+
+#root .dashboard-layout .audit-logs-page details summary {
+  cursor: pointer;
+  color: var(--gov-green);
+  font-weight: 650;
+}
+
+#root .dashboard-layout .audit-logs-page details pre {
+  max-width: 360px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--gov-border);
+  border-radius: 8px;
+  font-size: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#root .dashboard-layout .um-staff-edit-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+#root .dashboard-layout.dashboard-dark .um-permission-picker,
+#root .dashboard-layout.dashboard-dark .um-permission-picker fieldset {
+  border-color: #31513a;
+  background: #0f2d1e;
+  color: #FFFFFF;
+}
+
+#root .dashboard-layout.dashboard-dark .um-permission-options label,
+#root .dashboard-layout.dashboard-dark .um-role-detail-permissions > span {
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+}
+
+@media (max-width: 650px) {
+  #root .dashboard-layout .um-staff-edit-form {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* HUBIYE PRO government admin pure-black theme. Kept dark-scoped so the existing
    light theme and public customer application continue to use their own styles. */
 :root[data-admin-theme="dark"] {

@@ -1,4 +1,5 @@
 import hashlib
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -10,6 +11,44 @@ from app.config import Settings
 
 password_hasher = PasswordHash.recommended()
 _DUMMY_PASSWORD_HASH = password_hasher.hash("not-a-real-hubiye-account-password")
+_COMMON_PASSWORDS = {
+    "12345678",
+    "123456789",
+    "abc123",
+    "admin",
+    "admin123",
+    "dragon",
+    "football",
+    "letmein",
+    "monkey",
+    "password",
+    "password1",
+    "password123",
+    "princess",
+    "qwerty",
+    "qwerty123",
+    "secret",
+    "somalia",
+    "sunshine",
+    "welcome",
+    "welcome1",
+}
+_COMMON_PASSWORD_TRANSLATION = str.maketrans({"@": "a", "$": "s", "0": "o", "5": "s"})
+
+
+def is_common_password(password: str) -> bool:
+    if not password.strip():
+        return True
+    normalized = re.sub(
+        r"[^a-z0-9]",
+        "",
+        password.casefold().translate(_COMMON_PASSWORD_TRANSLATION),
+    )
+    return (
+        normalized in _COMMON_PASSWORDS
+        or (len(normalized) >= 8 and len(set(normalized)) == 1)
+        or normalized in {"abcdefgh", "qwertyuiop", "987654321", "87654321"}
+    )
 
 
 def hash_password(password: str) -> str:

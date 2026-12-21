@@ -313,13 +313,14 @@ def _replay_request(
 
 
 def _optional_scanner(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None,
     db: Session,
     settings: Settings,
 ) -> User | None:
     if credentials is None:
         return None
-    return get_current_user(credentials, db, settings)
+    return get_current_user(request, credentials, db, settings)
 
 
 def _build_verification_response(
@@ -448,7 +449,7 @@ def verify_product(
     if replay is not None:
         return replay
 
-    scanner = _optional_scanner(credentials, db, settings)
+    scanner = _optional_scanner(request, credentials, db, settings)
     row = db.execute(
         select(ProductSerial, ProductBatch, Product)
         .join(ProductBatch, ProductBatch.id == ProductSerial.batch_id)
@@ -544,7 +545,11 @@ def verify_product(
         result=result,
         scan_type=(
             "ADMIN_VERIFICATION"
-            if scanner and any(role.name == "ADMIN_GOVERNMENT" for role in scanner.roles)
+            if scanner
+            and any(
+                role.is_active and role.scope == "GOVERNMENT"
+                for role in scanner.roles
+            )
             else "CUSTOMER_QR_SCAN"
         ),
         token_hash=token_hash,

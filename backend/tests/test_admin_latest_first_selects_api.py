@@ -23,7 +23,7 @@ from app.security import create_access_token, hash_password
 def create_admin_headers(client, db_session, test_settings) -> tuple[User, dict[str, str]]:
     role = db_session.scalar(select(Role).where(Role.name == "ADMIN_GOVERNMENT"))
     if role is None:
-        role = Role(name="ADMIN_GOVERNMENT")
+        role = Role(name="ADMIN_GOVERNMENT", is_super_admin=True)
     admin = User(
         username=f"select-admin-{uuid4().hex[:8]}",
         password_hash=hash_password("Strong-select-admin-password-41"),
@@ -196,7 +196,7 @@ def test_customer_and_government_officer_lists_are_latest_first(
     admin.created_at = now - timedelta(days=10)
     customer_role = db_session.scalar(select(Role).where(Role.name == "CUSTOMER"))
     if customer_role is None:
-        customer_role = Role(name="CUSTOMER")
+        customer_role = Role(name="CUSTOMER", scope="CUSTOMER")
     older_customer = User(
         username=f"older-customer-{uuid4().hex[:8]}",
         password_hash=hash_password("Strong-select-customer-password-41"),

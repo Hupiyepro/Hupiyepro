@@ -50,23 +50,14 @@ def register_customer(client, phone_number: str = "+252611234567"):
             "privacy_accepted": True,
         },
     )
-    assert response.status_code == 202
-    otp_code = client.test_email_outbox[email][-1]
-    verified = client.post(
-        "/api/v1/auth/customer/email-verification/verify",
-        json={"email": email, "otp_code": otp_code},
-    )
-    assert verified.status_code == 200
-    login = client.post(
-        "/api/v1/auth/customer/login",
-        json={"phone_number": phone_number, "password": CUSTOMER_PASSWORD},
-    )
-    assert login.status_code == 200
-    return login.json()
+    assert response.status_code == 201
+    assert response.json()["access_token"]
+    assert client.cookies.get("hubiye_customer_refresh")
+    return response.json()
 
 
 def add_admin(db_session) -> User:
-    role = Role(name="ADMIN_GOVERNMENT")
+    role = Role(name="ADMIN_GOVERNMENT", is_super_admin=True)
     admin = User(
         username=f"admin-{uuid4().hex[:8]}",
         password_hash=hash_password("Strong-government-password-41"),
@@ -198,7 +189,7 @@ def test_inactive_customer_cannot_sign_in(client, db_session) -> None:
         username=username,
         password_hash=hash_password(CUSTOMER_PASSWORD),
         is_active=False,
-        roles=[Role(name="CUSTOMER")],
+        roles=[Role(name="CUSTOMER", scope="CUSTOMER")],
         customer_profile=CustomerProfile(
             display_name="Inactive Customer",
             phone_number="+252611199992",
@@ -243,8 +234,8 @@ def test_duplicate_registration_is_non_enumerating_and_does_not_duplicate_accoun
         json={**payload, "email": f"{uuid4().hex[:10]}@example.org", "phone_number": "+252611234567"},
     )
 
-    assert duplicate_email.status_code == 202
-    assert duplicate_phone.status_code == 202
+    assert duplicate_email.status_code == 409
+    assert duplicate_phone.status_code == 409
     assert duplicate_email.json() == duplicate_phone.json()
     assert db_session.scalar(select(func.count(User.id))) == users_before
 
@@ -286,65 +277,11 @@ def test_registration_rejects_mismatched_password_confirmation(client, db_sessio
     )
 
     assert response.status_code == 422
+    assert CUSTOMER_PASSWORD not in response.text
+    assert "Different-password-52" not in response.text
     assert db_session.scalar(
         select(CustomerProfile).where(CustomerProfile.phone_number == "+252611122233")
     ) is None
-
-
-def test_phone_password_reset_revoke_sessions_and_login_with_new_password(
-    client,
-    db_session,
-    monkeypatch,
-) -> None:
-    registered = register_customer(client)
-    old_access = registered["access_token"]
-    sent_codes = []
-
-    def capture_sms(_phone_number, otp_code, _settings):
-        sent_codes.append(otp_code)
-        return True
-
-    monkeypatch.setattr("app.api.v1.customers._send_sms", capture_sms)
-    request_reset = client.post(
-        "/api/v1/auth/customer/password-reset/request",
-        json={"identifier": "+252611234567"},
-    )
-    assert request_reset.status_code == 200
-    assert len(sent_codes) == 1
-    otp_code = sent_codes[0]
-
-    reset = client.post(
-        "/api/v1/auth/customer/password-reset/confirm",
-        json={
-            "identifier": "+252611234567",
-            "otp_code": otp_code,
-            "new_password": "Reset-customer-password-52",
-            "confirm_password": "Reset-customer-password-52",
-        },
-    )
-    old_password_login = client.post(
-        "/api/v1/auth/customer/login",
-        json={"phone_number": "+252611234567", "password": CUSTOMER_PASSWORD},
-    )
-    new_password_login = client.post(
-        "/api/v1/auth/customer/login",
-        json={
-            "phone_number": "+252611234567",
-            "password": "Reset-customer-password-52",
-        },
-    )
-    old_session_profile = client.get(
-        "/api/v1/customer/me",
-        headers={"Authorization": f"Bearer {old_access}"},
-    )
-
-    assert "development_code" not in request_reset.json()
-    assert "Development" not in request_reset.json()["message"]
-    assert reset.status_code == 200
-    assert reset.json()["message"].startswith("Password reset successfully")
-    assert old_password_login.status_code == 401
-    assert new_password_login.status_code == 200
-    assert old_session_profile.status_code == 401
 
 
 def test_customer_refresh_reuse_revokes_the_customer_session(client, db_session) -> None:
@@ -468,7 +405,7 @@ def test_mock_sms_provider_is_rejected_in_production() -> None:
         )
 
 
-def test_registration_requires_email_then_verifies_before_customer_login(
+def test_registration_requires_both_contact_methods_and_allows_unverified_login(
     client,
     db_session,
 ) -> None:
@@ -494,42 +431,34 @@ def test_registration_requires_email_then_verifies_before_customer_login(
     profile = db_session.scalar(
         select(CustomerProfile).where(CustomerProfile.phone_number == phone_number)
     )
-    login_before_verify = client.post(
+    phone_login = client.post(
         "/api/v1/auth/customer/login",
         json={"identifier": phone_number, "password": CUSTOMER_PASSWORD},
     )
-    otp_code = client.test_email_outbox[payload["email"]][-1]
-    verification = client.post(
-        "/api/v1/auth/customer/email-verification/verify",
-        json={"email": payload["email"], "otp_code": otp_code},
-    )
-    login_after_verify = client.post(
+    email_login = client.post(
         "/api/v1/auth/customer/login",
-        json={"identifier": phone_number, "password": CUSTOMER_PASSWORD},
+        json={"identifier": payload["email"], "password": CUSTOMER_PASSWORD},
     )
     customer_profile = client.get(
         "/api/v1/customer/me",
-        headers={"Authorization": f"Bearer {login_after_verify.json()['access_token']}"},
+        headers={"Authorization": f"Bearer {registered.json()['access_token']}"},
     )
 
     assert phone_only.status_code == 422
     assert email_only.status_code == 422
-    assert registered.status_code == 202
-    assert registered.json()["resend_after_seconds"] == 60
-    assert login_before_verify.status_code == 403
+    assert registered.status_code == 201
+    assert registered.json()["access_token"]
+    assert "password" not in registered.json()
+    assert "password_hash" not in registered.json()
+    assert phone_login.status_code == 200
+    assert email_login.status_code == 200
     assert profile is not None
     assert profile.email_verified_at is None
-    assert verification.status_code == 200
-    assert login_after_verify.status_code == 200
     assert profile is not None
     assert profile.phone_verified_at is None
     assert db_session.scalar(select(Role).where(Role.name == "CUSTOMER")) is not None
     assert customer_profile.status_code == 200
     assert db_session.scalar(select(PhoneOtpChallenge)) is None
-    assert client.post(
-        "/api/v1/auth/customer/otp",
-        json={"phone_number": phone_number},
-    ).status_code == 404
 
 
 def test_registration_rejects_invalid_email_phone_and_weak_password(client) -> None:
@@ -551,20 +480,44 @@ def test_registration_rejects_invalid_email_phone_and_weak_password(client) -> N
         "/api/v1/auth/customer/register",
         json={**payload, "email": "other@example.org", "phone_number": "611199993"},
     )
-    weak_password = client.post(
+    short_password = client.post(
         "/api/v1/auth/customer/register",
         json={
             **payload,
             "email": "weak@example.org",
             "phone_number": "+252611199994",
-            "password": "weakpasswordonly",
-            "confirm_password": "weakpasswordonly",
+            "password": "short",
+            "confirm_password": "short",
+        },
+    )
+    common_password = client.post(
+        "/api/v1/auth/customer/register",
+        json={
+            **payload,
+            "email": "common@example.org",
+            "phone_number": "+252611199995",
+            "password": "password123",
+            "confirm_password": "password123",
+        },
+    )
+    customer_chosen_password = client.post(
+        "/api/v1/auth/customer/register",
+        json={
+            **payload,
+            "email": "chosen@example.org",
+            "phone_number": "+252611199996",
+            "password": "passable",
+            "confirm_password": "passable",
         },
     )
 
     assert invalid_email.status_code == 422
     assert invalid_phone.status_code == 422
-    assert weak_password.status_code == 422
+    assert short_password.status_code == 422
+    assert "short" not in short_password.text
+    assert common_password.status_code == 422
+    assert "password123" not in common_password.text
+    assert customer_chosen_password.status_code == 201
 
 
 def test_public_catalog_exposes_only_approved_active_products(client, db_session) -> None:

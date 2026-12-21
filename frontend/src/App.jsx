@@ -17,7 +17,6 @@ import {
   LayoutDashboard,
   LockKeyhole,
   LogOut,
-  MessageSquareText,
   MapPin,
   Menu,
   Moon,
@@ -29,7 +28,6 @@ import {
   Search,
   ShieldCheck,
   Settings,
-  Smartphone,
   Sun,
   Users,
   X,
@@ -37,20 +35,18 @@ import {
 import { API_BASE_URL } from './apiBaseUrl.js'
 import BrandLogo from './BrandLogo.jsx'
 import ProductManagement from './ProductManagement.jsx'
-import SmsManagement from './SmsManagement.jsx'
 import ScanReview from './ScanReview.jsx'
 import PublicApp from './PublicApp.jsx'
 import UserManagement from './UserManagement.jsx'
 import LocationManagement from './LocationManagement.jsx'
+import AuditLogManagement from './AuditLogManagement.jsx'
 import ProductQrPrinting from './ProductQrPrinting.jsx'
 import BatchProductWorkflow from './BatchProductWorkflow.jsx'
 import { formatApiError } from './apiErrors.js'
 import './ProductManagement.css'
-import './SmsManagement.css'
 import './App.css'
 import { useNotifications } from './notification-context.js'
 
-const MobilePreview = import.meta.env.DEV ? lazy(() => import('./MobilePreview.jsx')) : null
 const ScanActivityChart = lazy(() =>
   import('./DashboardCharts.jsx').then((module) => ({ default: module.ScanActivityChart })),
 )
@@ -83,15 +79,48 @@ const navigation = [
   { id: 'prices', label: 'Price control', icon: BadgeDollarSign, enabled: true },
   { id: 'priceReports', label: 'Price reports', icon: ClipboardCheck, enabled: true },
   { id: 'analytics', label: 'Scans & registrations', icon: ChartNoAxesCombined, enabled: true },
+  { id: 'auditLogs', label: 'Audit Logs', icon: ClipboardList, enabled: true },
   { id: 'alerts', label: 'Alerts', icon: AlertTriangle, enabled: true },
   { id: 'reports', label: 'Customer reports', icon: FileText, enabled: true },
-  { id: 'sms', label: 'SMS management', icon: MessageSquareText, enabled: true },
   { id: 'settings', label: 'Settings', icon: Settings, enabled: true },
   { id: 'help', label: 'Help', icon: CircleHelp, enabled: true },
-  ...(import.meta.env.DEV
-    ? [{ id: 'mobilePreview', label: 'Mobile Preview / QR Testing', icon: Smartphone, enabled: true }]
-    : []),
 ]
+
+const navigationPermissions = {
+  dashboard: 'dashboard.view',
+  products: 'product_management.view',
+  addProduct: 'product_management.create',
+  categories: 'product_management.view',
+  manufacturers: 'product_management.view',
+  importers: 'product_management.view',
+  customers: 'customer_management.view',
+  staff: 'user_management.view',
+  roles: 'role_management.manage',
+  locations: 'system_settings.view',
+  batches: 'batch_management.view',
+  batchRegistration: 'batch_management.create',
+  batchManagement: 'batch_management.view',
+  batchApproval: 'product_approval.view',
+  batchQrPrinting: 'printing.print',
+  serials: 'qr_code_management.view',
+  qr: 'qr_code_management.view',
+  qrPrinting: 'printing.view',
+  approval: 'product_approval.view',
+  prices: 'product_management.view',
+  priceReports: 'reports.view',
+  analytics: 'audit_logs.view',
+  auditLogs: 'audit_logs.view',
+  alerts: 'audit_logs.view',
+  reports: 'reports.view',
+  settings: 'system_settings.view',
+}
+
+function hasNavigationPermission(profile, page) {
+  if (page === 'roles' && !profile?.is_super_admin) return false
+  if (profile?.is_super_admin) return true
+  const permission = navigationPermissions[page]
+  return !permission || profile?.permissions?.includes(permission)
+}
 
 const navigationPlaceholders = {
   alerts: {
@@ -191,6 +220,7 @@ async function apiRequest(path, init = {}, currentSession = null, setSession = (
     session = {
       accessToken: refreshed.access_token,
       refreshToken: refreshed.refresh_token,
+      mustChangePassword: refreshed.must_change_password,
     }
     setSession(session)
     response = await send(session.accessToken)
@@ -272,10 +302,16 @@ function GovernmentApp() {
   const notifications = useNotifications()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [passwordChangeForm, setPasswordChangeForm] = useState({
+    current_password: '',
+    new_password: '',
+    confirm_password: '',
+  })
   const [profile, setProfile] = useState(null)
   const [dashboard, setDashboard] = useState(null)
   const [session, setSession] = useState(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isChangingPassword, setIsChangingPassword] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
@@ -339,6 +375,38 @@ function GovernmentApp() {
     )
   }, [dashboard, search])
 
+  async function loadAdminWorkspace(activeSession) {
+    const adminResponse = await apiRequest('/admin/me', {}, activeSession, setSession)
+    activeSession = adminResponse.session
+    const currentProfile = adminResponse.payload
+    if (currentProfile.must_change_password) {
+      setSession({ ...activeSession, mustChangePassword: true })
+      return false
+    }
+
+    const dashboardAllowed = hasNavigationPermission(currentProfile, 'dashboard')
+    let dashboardPayload = null
+    if (dashboardAllowed) {
+      const dashboardResponse = await apiRequest(
+        '/admin/dashboard',
+        {},
+        activeSession,
+        setSession,
+      )
+      activeSession = dashboardResponse.session
+      dashboardPayload = dashboardResponse.payload
+    }
+
+    const initialPage = navigation.find(({ id }) =>
+      hasNavigationPermission(currentProfile, id),
+    )?.id ?? 'dashboard'
+    setActivePage(initialPage)
+    setSession({ ...activeSession, mustChangePassword: false })
+    setProfile(currentProfile)
+    setDashboard(dashboardPayload)
+    return true
+  }
+
   async function handleLogin(event) {
     event.preventDefault()
     if (isSubmitting) return
@@ -353,22 +421,14 @@ function GovernmentApp() {
       let activeSession = {
         accessToken: loginResult.access_token,
         refreshToken: loginResult.refresh_token,
+        mustChangePassword: loginResult.must_change_password,
       }
       setSession(activeSession)
-
-      const adminResponse = await apiRequest('/admin/me', {}, activeSession, setSession)
-      activeSession = adminResponse.session
-      const dashboardResponse = await apiRequest(
-        '/admin/dashboard',
-        {},
-        activeSession,
-        setSession,
-      )
-
-      setSession(dashboardResponse.session)
-      setProfile(adminResponse.payload)
-      setDashboard(dashboardResponse.payload)
       setPassword('')
+      setError('')
+      if (loginResult.must_change_password) return
+
+      await loadAdminWorkspace(activeSession)
       notifications.success('Signed in successfully!', 'Your government administration session is active.')
     } catch (requestError) {
       setSession(null)
@@ -379,6 +439,43 @@ function GovernmentApp() {
       notifications.error('Failed to sign in', message)
     } finally {
       setIsSubmitting(false)
+    }
+  }
+
+  async function handleFirstLoginPasswordChange(event) {
+    event.preventDefault()
+    if (passwordChangeForm.new_password !== passwordChangeForm.confirm_password) {
+      setError('The passwords do not match.')
+      return
+    }
+    setError('')
+    setIsChangingPassword(true)
+    try {
+      const result = await apiRequest(
+        '/auth/change-password',
+        {
+          method: 'POST',
+          body: JSON.stringify(passwordChangeForm),
+        },
+        session,
+        setSession,
+      )
+      const activeSession = { ...result.session, mustChangePassword: false }
+      setPasswordChangeForm({
+        current_password: '',
+        new_password: '',
+        confirm_password: '',
+      })
+      if (!(await loadAdminWorkspace(activeSession))) {
+        throw new Error('Password change is still required. Please try again.')
+      }
+      notifications.success('Password updated', 'Your temporary password has been replaced.')
+    } catch (requestError) {
+      setError(requestError instanceof TypeError
+        ? 'Unable to reach the HUBIYE API. Check the API URL and server status.'
+        : requestError.message)
+    } finally {
+      setIsChangingPassword(false)
     }
   }
 
@@ -406,6 +503,7 @@ function GovernmentApp() {
   }
 
   async function refreshDashboard(currentSession = session) {
+    if (!hasNavigationPermission(profile, 'dashboard')) return
     const response = await apiRequest(
       '/admin/dashboard',
       {},
@@ -416,7 +514,71 @@ function GovernmentApp() {
     setDashboard(response.payload)
   }
 
-  if (!profile || !dashboard) {
+  if (session?.mustChangePassword) {
+    return (
+      <main className={`login-page ${theme === 'dark' ? 'admin-login-dark' : ''}`}>
+        <div className="login-orb login-orb-one" aria-hidden="true" />
+        <div className="login-orb login-orb-two" aria-hidden="true" />
+        <header className="login-header">
+          <a className="brand" href="/" aria-label="HUBIYE PRO home">
+            <BrandLogo className="admin-brand-logo" surface={theme === 'dark' ? 'dark' : 'light'} />
+          </a>
+          <button className="public-button public-button-outline" onClick={handleLogout} type="button">
+            <LogOut size={15} /> Sign out
+          </button>
+        </header>
+        <section className="login-content">
+          <div className="login-copy">
+            <BrandLogo className="login-feature-logo" surface={theme === 'dark' ? 'dark' : 'light'} />
+            <span className="welcome-pill"><ShieldCheck size={16} /> TEMPORARY GOVERNMENT ACCESS</span>
+            <h1>Secure your account<br />before continuing.</h1>
+            <p>Your temporary password must be replaced before accessing Government Admin features.</p>
+          </div>
+          <form className="login-card" onSubmit={handleFirstLoginPasswordChange}>
+            <span className="login-card-kicker">FIRST SIGN-IN / PASSWORD UPDATE</span>
+            <h2>Choose a new password</h2>
+            <p className="login-card-description">Use at least 12 characters. Your new password is stored securely.</p>
+            <label htmlFor="temporary-password">Temporary password</label>
+            <input
+              autoComplete="current-password"
+              id="temporary-password"
+              onChange={(event) => setPasswordChangeForm({ ...passwordChangeForm, current_password: event.target.value })}
+              required
+              type="password"
+              value={passwordChangeForm.current_password}
+            />
+            <label htmlFor="new-admin-password">New password</label>
+            <input
+              autoComplete="new-password"
+              id="new-admin-password"
+              minLength="12"
+              onChange={(event) => setPasswordChangeForm({ ...passwordChangeForm, new_password: event.target.value })}
+              required
+              type="password"
+              value={passwordChangeForm.new_password}
+            />
+            <label htmlFor="confirm-admin-password">Confirm new password</label>
+            <input
+              autoComplete="new-password"
+              id="confirm-admin-password"
+              minLength="12"
+              onChange={(event) => setPasswordChangeForm({ ...passwordChangeForm, confirm_password: event.target.value })}
+              required
+              type="password"
+              value={passwordChangeForm.confirm_password}
+            />
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button className="login-button" disabled={isChangingPassword} type="submit">
+              {isChangingPassword ? 'Updating password…' : 'Update password and continue'}
+              <ArrowRight size={17} />
+            </button>
+          </form>
+        </section>
+      </main>
+    )
+  }
+
+  if (!profile) {
     return (
       <main className={`login-page ${theme === 'dark' ? 'admin-login-dark' : ''}`}>
         <div className="login-orb login-orb-one" aria-hidden="true" />
@@ -506,14 +668,24 @@ function GovernmentApp() {
     )
   }
 
-  const stats = dashboard.stats
+  const dashboardData = dashboard ?? {
+    stats: { total_products: 0, scans_last_7_days: 0, open_security_alerts: 0, expired_batches: 0 },
+    product_status: { registered: 0, published: 0, pending_review: 0, rejected: 0, suspended: 0, recalled: 0 },
+    workflow_progress: {},
+    scan_activity: [],
+    recent_scans: [],
+  }
+  const stats = dashboardData.stats
+  const visibleNavigation = navigation.filter(({ id }) =>
+    hasNavigationPermission(profile, id),
+  )
   const statusData = [
-    { name: 'Registered', value: dashboard.product_status.registered },
-    { name: 'Published', value: dashboard.product_status.published },
-    { name: 'Pending review', value: dashboard.product_status.pending_review },
-    { name: 'Rejected', value: dashboard.product_status.rejected },
-    { name: 'Suspended', value: dashboard.product_status.suspended },
-    { name: 'Recalled', value: dashboard.product_status.recalled },
+    { name: 'Registered', value: dashboardData.product_status.registered },
+    { name: 'Published', value: dashboardData.product_status.published },
+    { name: 'Pending review', value: dashboardData.product_status.pending_review },
+    { name: 'Rejected', value: dashboardData.product_status.rejected },
+    { name: 'Suspended', value: dashboardData.product_status.suspended },
+    { name: 'Recalled', value: dashboardData.product_status.recalled },
   ].filter((item) => item.value > 0)
 
   return (
@@ -549,7 +721,7 @@ function GovernmentApp() {
           onKeyDown={handleSidebarKeyDown}
           tabIndex={0}
         >
-          {navigation.map(({ id, label, icon: Icon, enabled }) => (
+          {visibleNavigation.map(({ id, label, icon: Icon, enabled }) => (
             <button
               aria-current={activePage === id ? 'page' : undefined}
               className={`nav-link ${activePage === id ? 'nav-link-active' : ''}`}
@@ -595,7 +767,7 @@ function GovernmentApp() {
               placeholder={
                 activePage === 'dashboard' || activePage === 'analytics'
                   ? 'Search scan activity…'
-                  : ['customers', 'staff', 'roles'].includes(activePage)
+                  : ['customers', 'staff', 'roles', 'auditLogs'].includes(activePage)
                     ? 'Search users…'
                   : activePage === 'locations'
                     ? 'Search locations…'
@@ -635,14 +807,18 @@ function GovernmentApp() {
                     {stats.open_security_alerts > 0 && <span className="notification-count">{stats.open_security_alerts}</span>}
                   </header>
                   <div className="notification-list">
-                    <button onClick={() => { setNotificationsOpen(false); setActivePage('alerts') }} type="button">
-                      <span className="notification-icon amber"><AlertTriangle size={15} /></span>
-                      <span><strong>Security alerts</strong><small>{stats.open_security_alerts === 0 ? 'No open alerts' : `${stats.open_security_alerts.toLocaleString()} require review`}</small></span>
-                    </button>
-                    <button onClick={() => { setNotificationsOpen(false); setActivePage('priceReports') }} type="button">
-                      <span className="notification-icon green"><ClipboardCheck size={15} /></span>
-                      <span><strong>Price reports</strong><small>Open price monitoring reports</small></span>
-                    </button>
+                    {hasNavigationPermission(profile, 'alerts') && (
+                      <button onClick={() => { setNotificationsOpen(false); setActivePage('alerts') }} type="button">
+                        <span className="notification-icon amber"><AlertTriangle size={15} /></span>
+                        <span><strong>Security alerts</strong><small>{stats.open_security_alerts === 0 ? 'No open alerts' : `${stats.open_security_alerts.toLocaleString()} require review`}</small></span>
+                      </button>
+                    )}
+                    {hasNavigationPermission(profile, 'priceReports') && (
+                      <button onClick={() => { setNotificationsOpen(false); setActivePage('priceReports') }} type="button">
+                        <span className="notification-icon green"><ClipboardCheck size={15} /></span>
+                        <span><strong>Price reports</strong><small>Open price monitoring reports</small></span>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -661,7 +837,7 @@ function GovernmentApp() {
                 <span className="profile-avatar"><ShieldCheck size={18} /></span>
                 <span className="profile-info">
                   <strong>{profile.username}</strong>
-                  <small>Government Admin</small>
+                  <small>{profile.is_super_admin ? 'Super Admin' : 'Government Staff'}</small>
                 </span>
                 <ChevronDown size={15} />
               </button>
@@ -684,11 +860,7 @@ function GovernmentApp() {
 
         <div className="dashboard-content">
           {activePage !== 'dashboard' ? (
-            activePage === 'mobilePreview' && import.meta.env.DEV ? (
-              <Suspense fallback={<BrandLoading label="Loading mobile preview…" variant={theme === 'dark' ? 'green' : 'light'} />}>
-                <MobilePreview theme={theme} />
-              </Suspense>
-            ) : activePage === 'analytics' ? (
+            activePage === 'analytics' ? (
               <ScanReview
                 apiRequest={apiRequest}
                 session={session}
@@ -698,6 +870,14 @@ function GovernmentApp() {
             ) : activePage === 'locations' ? (
               <LocationManagement
                 apiRequest={apiRequest}
+                session={session}
+                setSession={setSession}
+                topbarSearch={search}
+              />
+            ) : activePage === 'auditLogs' ? (
+              <AuditLogManagement
+                apiRequest={apiRequest}
+                onSearchChange={setSearch}
                 session={session}
                 setSession={setSession}
                 topbarSearch={search}
@@ -725,6 +905,7 @@ function GovernmentApp() {
                 key={activePage}
                 onSearchChange={setSearch}
                 page={activePage}
+                profile={profile}
                 session={session}
                 setSession={setSession}
                 topbarSearch={search}
@@ -747,12 +928,6 @@ function GovernmentApp() {
                   setSession={setSession}
                 />
               </Suspense>
-            ) : activePage === 'sms' ? (
-              <SmsManagement
-                apiRequest={apiRequest}
-                session={session}
-                setSession={setSession}
-              />
             ) : Object.hasOwn(navigationPlaceholders, activePage) ? (
               <NavigationPlaceholder page={activePage} />
             ) : (
@@ -823,22 +998,22 @@ function GovernmentApp() {
             </div>
             <div className="workflow-progress-grid">
               <DashboardProgressMetric
-                completed={dashboard.workflow_progress?.submitted_products}
+                completed={dashboardData.workflow_progress?.submitted_products}
                 detail="Submitted products ÷ all product records"
                 label="Product registration"
-                total={dashboard.workflow_progress?.total_products}
+                total={dashboardData.workflow_progress?.total_products}
               />
               <DashboardProgressMetric
-                completed={dashboard.workflow_progress?.decided_products}
+                completed={dashboardData.workflow_progress?.decided_products}
                 detail="Recorded decisions ÷ submitted products"
                 label="Approval workflow"
-                total={dashboard.workflow_progress?.total_submitted_products}
+                total={dashboardData.workflow_progress?.total_submitted_products}
               />
               <DashboardProgressMetric
-                completed={dashboard.workflow_progress?.inspected_batches}
+                completed={dashboardData.workflow_progress?.inspected_batches}
                 detail="Completed inspections ÷ all batches"
                 label="Quality inspection"
-                total={dashboard.workflow_progress?.total_batches}
+                total={dashboardData.workflow_progress?.total_batches}
               />
             </div>
           </section>
@@ -852,11 +1027,11 @@ function GovernmentApp() {
                 </div>
                 <span className="range-badge">LAST 7 DAYS <ChevronDown size={13} /></span>
               </div>
-              {dashboard.scan_activity.length === 0 ? (
+              {dashboardData.scan_activity.length === 0 ? (
                 <EmptyState>No scan activity has been recorded in the past 7 days.</EmptyState>
               ) : (
                 <Suspense fallback={<BrandLoading label="Loading scan chart…" variant={theme === 'dark' ? 'green' : 'light'} />}>
-                  <ScanActivityChart activity={dashboard.scan_activity} theme={theme} />
+                  <ScanActivityChart activity={dashboardData.scan_activity} theme={theme} />
                 </Suspense>
               )}
             </article>
@@ -889,11 +1064,11 @@ function GovernmentApp() {
                   <span className="section-icon section-icon-mint"><QrCode size={17} /></span>
                   <div><h2>Recent scans</h2><p>Latest recorded product activity</p></div>
                 </div>
-                <span className="table-count">{dashboard.recent_scans.length} RECORDS</span>
+                <span className="table-count">{dashboardData.recent_scans.length} RECORDS</span>
               </div>
               {filteredScans.length === 0 ? (
                 <EmptyState>
-                  {dashboard.recent_scans.length === 0
+                  {dashboardData.recent_scans.length === 0
                     ? 'No product scans have been recorded yet.'
                     : 'No recent scans match your search.'}
                 </EmptyState>
@@ -936,16 +1111,20 @@ function GovernmentApp() {
                   <span><strong>QR management</strong><small>Available in a later stage</small></span>
                   <ArrowRight size={15} />
                 </button>
-                <button onClick={() => setActivePage('prices')} type="button">
-                  <span className="quick-action-icon"><BadgeDollarSign size={19} /></span>
-                  <span><strong>Manage official prices</strong><small>Publish and review price history</small></span>
-                  <ArrowRight size={15} />
-                </button>
-                <button onClick={() => setActivePage('priceReports')} type="button">
-                  <span className="quick-action-icon"><FileText size={19} /></span>
-                  <span><strong>Overpricing reports</strong><small>Review customer submissions</small></span>
-                  <ArrowRight size={15} />
-                </button>
+                {hasNavigationPermission(profile, 'prices') && (
+                  <button onClick={() => setActivePage('prices')} type="button">
+                    <span className="quick-action-icon"><BadgeDollarSign size={19} /></span>
+                    <span><strong>Manage official prices</strong><small>Publish and review price history</small></span>
+                    <ArrowRight size={15} />
+                  </button>
+                )}
+                {hasNavigationPermission(profile, 'priceReports') && (
+                  <button onClick={() => setActivePage('priceReports')} type="button">
+                    <span className="quick-action-icon"><FileText size={19} /></span>
+                    <span><strong>Overpricing reports</strong><small>Review customer submissions</small></span>
+                    <ArrowRight size={15} />
+                  </button>
+                )}
               </div>
             </article>
           </section>

@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
@@ -10,11 +11,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings, get_settings
 from app.database import get_db
-from app.models import AuditLog, AuthSession, RefreshToken, User
-from app.schemas import LoginRequest, RefreshRequest, TokenResponse
+from app.models import AuditLog, AuthSession, RefreshToken, Role, User
+from app.schemas import AdminPasswordChangeRequest, LoginRequest, RefreshRequest, TokenResponse
 from app.security import (
     create_access_token,
     create_refresh_token,
+    hash_password,
     token_digest,
     verify_password,
     verify_unknown_user_password,
@@ -150,6 +152,7 @@ def issue_token_pair(
         access_token=access_token,
         refresh_token=refresh_token,
         expires_in=expires_in,
+        must_change_password=user.must_change_password,
     )
 
 
@@ -160,7 +163,7 @@ def login(
     username = payload.username.strip().lower()
     user = db.scalar(
         select(User)
-        .options(selectinload(User.roles))
+        .options(selectinload(User.roles).selectinload(Role.permissions))
         .where(User.username == username)
         .with_for_update()
     )
@@ -179,7 +182,9 @@ def login(
 
     is_locked = user.locked_until is not None and is_datetime_after(user.locked_until, now)
     password_is_valid = verify_password(payload.password, user.password_hash)
-    is_government_admin = any(role.name == "ADMIN_GOVERNMENT" for role in user.roles)
+    is_government_admin = any(
+        role.is_active and role.scope == "GOVERNMENT" for role in user.roles
+    )
     if is_locked:
         event_type = "auth.login_locked"
         reason = "account_locked"
@@ -297,7 +302,7 @@ def refresh(
     if (
         user is None
         or not user.is_active
-        or not any(role.name == "ADMIN_GOVERNMENT" for role in user.roles)
+        or not any(role.is_active and role.scope == "GOVERNMENT" for role in user.roles)
     ):
         revoke_auth_session(db, auth_session, now)
         db.commit()
@@ -327,6 +332,7 @@ def get_current_session_id(credentials: BearerCredentials, settings: AppSettings
 
 
 def get_current_user(
+    request: Request,
     credentials: BearerCredentials,
     db: DbSession,
     settings: AppSettings,
@@ -341,7 +347,7 @@ def get_current_user(
     user = db.scalar(
         select(User)
         .join(AuthSession, AuthSession.user_id == User.id)
-        .options(selectinload(User.roles))
+        .options(selectinload(User.roles).selectinload(Role.permissions))
         .where(
             User.id == claims["sub"],
             AuthSession.id == claims["sid"],
@@ -355,14 +361,148 @@ def get_current_user(
             detail="Invalid or inactive session",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if user.must_change_password and request.url.path not in {
+        "/api/v1/auth/change-password",
+        "/api/v1/auth/logout",
+        "/api/v1/admin/me",
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Password change required before accessing this resource",
+        )
     return user
 
 
-def require_government_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
-    if not any(role.name == "ADMIN_GOVERNMENT" for role in user.roles):
+def _is_super_admin(user: User) -> bool:
+    return any(
+        role.is_active and role.scope == "GOVERNMENT" and role.is_super_admin
+        for role in user.roles
+    )
+
+
+async def _required_permission(request: Request) -> str | None:
+    route = request.scope.get("route")
+    path = getattr(route, "path", request.url.path).removeprefix("/api/v1")
+    method = request.method.upper()
+
+    if path == "/admin/me":
+        return "dashboard.view"
+    if path == "/admin/dashboard":
+        return "dashboard.view"
+    if path.startswith("/admin/roles"):
+        return "role_management.manage"
+    if path.startswith("/admin/batch-submitters"):
+        return "batch_management.create"
+    if path.startswith("/admin/users"):
+        if path.startswith("/admin/users/customers"):
+            return "customer_management.view" if method == "GET" else "customer_management.manage"
+        return "user_management.manage" if method != "GET" else "user_management.view"
+    if path.startswith("/admin/customer-reports"):
+        return "reports.view" if method == "GET" else "reports.manage"
+    if path.startswith(("/admin/audit-logs", "/admin/scans")):
+        return "audit_logs.view"
+    if path.startswith("/admin/locations"):
+        return "system_settings.view" if method == "GET" else "system_settings.edit"
+    if path.startswith("/admin/officers"):
+        return "reports.view"
+    if path.startswith("/admin/product-registration-batches"):
+        if path.endswith("/qr-labels.pdf"):
+            return "printing.print"
+        if path.endswith(("/approve-selected", "/approve")):
+            return "product_approval.approve"
+        if path.endswith("/reject"):
+            return "product_approval.reject"
+        if path.endswith("/generate"):
+            return "product_management.create"
+        if method == "GET":
+            return "batch_management.view"
+        if method == "POST":
+            return "batch_management.create"
+        if method in {"PATCH", "PUT"}:
+            return "batch_management.edit"
+    if path.startswith("/admin/qr-labels"):
+        return "printing.print"
+    if path.startswith(("/admin/product-qrs", "/admin/serials")):
+        if method == "GET":
+            return "qr_code_management.view"
+        if "revoke" in path:
+            return "qr_code_management.suspend"
+        return "qr_code_management.manage"
+    if path.startswith("/admin/products"):
+        if "/approval" in path:
+            body = await request.body()
+            action = json.loads(body).get("action", "").upper() if body else ""
+            return {
+                "APPROVE": "product_approval.approve",
+                "REJECT": "product_approval.reject",
+                "SUSPEND": "product_approval.suspend",
+                "SUBMIT": "product_management.create",
+            }.get(action, "product_approval.manage")
+        if "product-qr-printing/records" in path:
+            return "printing.view"
+        if "printing" in path or "label" in path or path.endswith(".pdf"):
+            return "printing.print"
+        if any(segment in path for segment in ("/qr", "/serials", "/product-qrs")):
+            if method == "GET":
+                return "qr_code_management.view"
+            if "revoke" in path:
+                return "qr_code_management.suspend"
+            return "qr_code_management.manage"
+        if "archive" in path:
+            return "product_management.delete"
+        if path.endswith("/image"):
+            return "product_management.edit"
+        if "/batches" in path:
+            return "batch_management.view" if method == "GET" else (
+                "batch_management.create" if method == "POST" else "batch_management.edit"
+            )
+        if method == "GET":
+            return "product_management.view"
+        if method == "POST":
+            return "product_management.create"
+        if method in {"PATCH", "PUT"}:
+            return "product_management.edit"
+        if method == "DELETE":
+            return "product_management.delete"
+    if path.startswith(("/admin/price-reports", "/admin/price-analytics")):
+        return "reports.view" if method == "GET" else "reports.manage"
+    if path.startswith(("/admin/prices", "/admin/price-products")):
+        return "product_management.view" if method == "GET" else "product_management.edit"
+    return None
+
+
+async def require_government_admin(
+    request: Request,
+    user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    government_roles = [
+        role for role in user.roles if role.is_active and role.scope == "GOVERNMENT"
+    ]
+    if not government_roles:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Government administrator access required",
+            detail="Government staff access required",
+        )
+    if _is_super_admin(user):
+        return user
+    required = await _required_permission(request)
+    if required is None or required not in {
+        permission.key
+        for role in government_roles
+        for permission in role.permissions
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to perform this action",
+        )
+    return user
+
+
+def require_super_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
+    if not _is_super_admin(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super administrator access required",
         )
     return user
 
@@ -393,6 +533,51 @@ def logout(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def change_admin_password(
+    payload: AdminPasswordChangeRequest,
+    request: Request,
+    db: DbSession,
+    user: Annotated[User, Depends(get_current_user)],
+) -> Response:
+    if not any(role.is_active and role.scope == "GOVERNMENT" for role in user.roles):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Government staff access required",
+        )
+    if not user.must_change_password:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No first-login password change is required",
+        )
+
+    current_password = payload.current_password.get_secret_value()
+    new_password = payload.new_password.get_secret_value()
+    if not verify_password(current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    if new_password == current_password:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Choose a new password different from the temporary password",
+        )
+
+    user.password_hash = hash_password(new_password)
+    user.must_change_password = False
+    add_auth_audit(
+        db,
+        "auth.bootstrap_admin_password_changed",
+        request,
+        actor_user_id=user.id,
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 router.add_api_route("/login", login, methods=["POST"], response_model=TokenResponse)
 router.add_api_route("/refresh", refresh, methods=["POST"], response_model=TokenResponse)
 router.add_api_route("/logout", logout, methods=["POST"], status_code=status.HTTP_204_NO_CONTENT)
+router.add_api_route(
+    "/change-password",
+    change_admin_password,
+    methods=["POST"],
+    status_code=status.HTTP_204_NO_CONTENT,
+)

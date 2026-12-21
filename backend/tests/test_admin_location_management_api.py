@@ -10,7 +10,7 @@ def create_admin(db_session) -> User:
     admin = User(
         username=f"location-admin-{uuid4().hex[:8]}",
         password_hash=hash_password("Strong-location-admin-password-41"),
-        roles=[Role(name="ADMIN_GOVERNMENT")],
+        roles=[Role(name="ADMIN_GOVERNMENT", is_super_admin=True)],
     )
     db_session.add(admin)
     db_session.commit()

@@ -38,7 +38,7 @@ def create_package(
         select(Role).where(Role.name == "ADMIN_GOVERNMENT")
     )
     if admin_role is None:
-        admin_role = Role(name="ADMIN_GOVERNMENT")
+        admin_role = Role(name="ADMIN_GOVERNMENT", is_super_admin=True)
         db_session.add(admin_role)
         db_session.flush()
     admin = User(
@@ -143,7 +143,7 @@ def test_verification_checks_approval_expiry_quality_recall_and_revocation(
 def test_product_level_qr_requires_approval_and_a_passing_quality_inspection(
     client, db_session
 ) -> None:
-    admin_role = Role(name="ADMIN_GOVERNMENT")
+    admin_role = Role(name="ADMIN_GOVERNMENT", is_super_admin=True)
     admin = User(
         username=f"product-qr-admin-{uuid4().hex[:8]}",
         password_hash=hash_password("Strong-government-password-41"),
@@ -293,12 +293,13 @@ def test_customer_history_and_government_scan_review_authorization(
     client, db_session, test_settings
 ) -> None:
     _, _, _, token = create_package(db_session)
-    customer_role = Role(name="CUSTOMER")
+    customer_role = Role(name="CUSTOMER", scope="CUSTOMER")
     admin_role = db_session.scalar(
         select(Role).where(Role.name == "ADMIN_GOVERNMENT")
     )
     if admin_role is None:
-        admin_role = Role(name="ADMIN_GOVERNMENT")
+        admin_role = Role(name="ADMIN_GOVERNMENT", is_super_admin=True)
+    admin_role.name = "Renamed Government Role"
     customer = User(
         username=f"scan-customer-{uuid4().hex[:8]}",
         password_hash=hash_password("Strong-customer-password-41"),
@@ -341,7 +342,7 @@ def test_customer_dashboard_resolves_product_level_scan(client, db_session, test
     city = City(region=region, name=f"Dashboard city {uuid4().hex[:8]}")
     db_session.add(city)
     db_session.flush()
-    customer_role = Role(name="CUSTOMER")
+    customer_role = Role(name="CUSTOMER", scope="CUSTOMER")
     customer = User(
         username=f"dashboard-customer-{uuid4().hex[:8]}",
         password_hash=hash_password("Strong-customer-password-41"),

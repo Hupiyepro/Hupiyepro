@@ -1,13 +1,18 @@
+import asyncio
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
+import pytest
+from fastapi import HTTPException, Request
 from sqlalchemy import select
 
-from app.api.v1.auth import MAX_LOGIN_FAILURES_PER_IP
+from app.api.v1.auth import MAX_LOGIN_FAILURES_PER_IP, require_government_admin
+from app.cli import bootstrap_government_admin
 from app.models import (
     AuditLog,
     AuthSession,
     Manufacturer,
+    Permission,
     Product,
     ProductBatch,
     ProductCategory,
@@ -17,16 +22,55 @@ from app.models import (
     SecurityAlert,
     User,
 )
-from app.security import create_access_token, hash_password
+from app.security import create_access_token, hash_password, verify_password
 
 ADMIN_USERNAME = "government-admin"
 ADMIN_PASSWORD = "Strong-government-password-41"
 
 
+def test_unmapped_government_routes_fail_closed() -> None:
+    role = Role(
+        name="Settings Manager",
+        scope="GOVERNMENT",
+        is_active=True,
+        permissions=[
+            Permission(
+                key="system_settings.manage",
+                module="system_settings",
+                action="manage",
+                label="Manage system settings",
+            )
+        ],
+    )
+    user = User(username="settings-manager", password_hash="unused", roles=[role])
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "scheme": "http",
+            "server": ("test", 80),
+            "client": ("127.0.0.1", 1234),
+            "root_path": "",
+            "path": "/api/v1/admin/unmapped",
+            "query_string": b"",
+            "headers": [],
+        }
+    )
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(require_government_admin(request, user))
+
+    assert error.value.status_code == 403
+
+
 def create_user(db_session, username: str, role_name: str, password: str = ADMIN_PASSWORD) -> User:
     role = db_session.scalar(select(Role).where(Role.name == role_name))
     if role is None:
-        role = Role(name=role_name)
+        role = Role(
+            name=role_name,
+            scope="CUSTOMER" if role_name == "CUSTOMER" else "GOVERNMENT",
+            is_super_admin=role_name == "ADMIN_GOVERNMENT",
+        )
         db_session.add(role)
     user = User(username=username, password_hash=hash_password(password), roles=[role])
     db_session.add(user)
@@ -66,8 +110,172 @@ def test_admin_login_returns_rotating_tokens_and_protected_profile(client, db_se
     assert profile.json() == {
         "username": ADMIN_USERNAME,
         "roles": ["ADMIN_GOVERNMENT"],
+        "permissions": [],
+        "is_super_admin": True,
+        "must_change_password": False,
     }
     assert db_session.scalar(select(AuditLog).where(AuditLog.event_type == "auth.login_succeeded"))
+
+
+def test_temporary_admin_requires_password_change_before_protected_access(
+    client,
+    db_session,
+) -> None:
+    role = Role(
+        name="bootstrap-test-admin",
+        scope="GOVERNMENT",
+        permissions=[
+            Permission(
+                key="dashboard.view",
+                module="dashboard",
+                action="view",
+                label="View dashboard",
+            )
+        ],
+    )
+    temporary_password = "Temporary-Bootstrap-Password-41"
+    user = User(
+        username="bootstrap-test",
+        password_hash=hash_password(temporary_password),
+        must_change_password=True,
+        roles=[role],
+    )
+    db_session.add(user)
+    db_session.commit()
+
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={"username": user.username, "password": temporary_password},
+    )
+    token = login_response.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    blocked_dashboard = client.get("/api/v1/admin/dashboard", headers=headers)
+    profile_before_change = client.get("/api/v1/admin/me", headers=headers)
+    new_password = "New-Government-Password-2026!"
+    changed = client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": temporary_password,
+            "new_password": new_password,
+            "confirm_password": new_password,
+        },
+    )
+    profile_after_change = client.get("/api/v1/admin/me", headers=headers)
+    db_session.refresh(user)
+
+    assert login_response.status_code == 200
+    assert login_response.json()["must_change_password"] is True
+    assert blocked_dashboard.status_code == 403
+    assert profile_before_change.json()["must_change_password"] is True
+    assert changed.status_code == 204
+    assert temporary_password not in changed.text
+    assert profile_after_change.status_code == 200
+    assert profile_after_change.json()["must_change_password"] is False
+    assert user.password_hash != temporary_password
+    assert verify_password(new_password, user.password_hash)
+    assert not verify_password(temporary_password, user.password_hash)
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"username": user.username, "password": new_password},
+        ).status_code
+        == 200
+    )
+    assert db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.event_type == "auth.bootstrap_admin_password_changed"
+        )
+    )
+
+
+def test_bootstrap_creates_existing_role_account_once_without_overwriting(
+    db_session,
+) -> None:
+    role = Role(
+        name="admingovernment",
+        scope="GOVERNMENT",
+        permissions=[
+            Permission(
+                key="dashboard.view",
+                module="dashboard",
+                action="view",
+                label="View dashboard",
+            )
+        ],
+    )
+    db_session.add(role)
+    db_session.commit()
+
+    created = bootstrap_government_admin(
+        db_session,
+        password="Temporary-Initial-Password-41!",
+        role_name="admingovernment",
+    )
+    admin = db_session.scalar(select(User).where(User.username == "daahir"))
+    assert created is True
+    assert admin is not None
+    assert admin.is_active is True
+    assert admin.must_change_password is True
+    assert admin.password_hash != "Temporary-Initial-Password-41!"
+    assert [assigned.name for assigned in admin.roles] == ["admingovernment"]
+    assert not any(assigned.is_super_admin for assigned in admin.roles)
+    initial_hash = admin.password_hash
+
+    created_again = bootstrap_government_admin(
+        db_session,
+        password="Different-Temporary-Password-42!",
+        role_name="admingovernment",
+    )
+
+    assert created_again is False
+    assert admin.password_hash == initial_hash
+    assert db_session.scalar(
+        select(AuditLog).where(AuditLog.event_type == "auth.bootstrap_admin_created")
+    )
+
+
+def test_bootstrap_refuses_to_assign_protected_super_admin_role(db_session) -> None:
+    db_session.add(
+        Role(
+            name="ADMIN_GOVERNMENT",
+            scope="GOVERNMENT",
+            is_super_admin=True,
+        )
+    )
+    db_session.commit()
+
+    with pytest.raises(SystemExit, match="BOOTSTRAP_GOV_ADMIN_ALLOW_SUPER_ADMIN=true"):
+        bootstrap_government_admin(
+            db_session,
+            password="Temporary-Initial-Password-41!",
+            role_name="ADMIN_GOVERNMENT",
+        )
+
+    assert db_session.scalar(select(User).where(User.username == "daahir")) is None
+
+
+def test_bootstrap_assigns_super_admin_only_with_explicit_approval(db_session) -> None:
+    role = Role(
+        name="ADMIN_GOVERNMENT",
+        scope="GOVERNMENT",
+        is_super_admin=True,
+    )
+    db_session.add(role)
+    db_session.commit()
+
+    created = bootstrap_government_admin(
+        db_session,
+        password="Temporary-Initial-Password-41!",
+        role_name="ADMIN_GOVERNMENT",
+        allow_super_admin=True,
+    )
+    admin = db_session.scalar(select(User).where(User.username == "daahir"))
+
+    assert created is True
+    assert admin is not None
+    assert [assigned.name for assigned in admin.roles] == ["ADMIN_GOVERNMENT"]
+    assert admin.roles[0].is_super_admin is True
 
 
 def test_admin_endpoint_rejects_anonymous_and_customer_accounts(

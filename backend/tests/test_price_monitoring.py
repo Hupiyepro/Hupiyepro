@@ -13,6 +13,7 @@ from app.models import (
     CustomerPriceReportHistory,
     CustomerProfile,
     Manufacturer,
+    Permission,
     Product,
     ProductCategory,
     ProductPrice,
@@ -26,7 +27,11 @@ from app.security import create_access_token, hash_password
 def add_user(db_session, test_settings, *, role_name: str) -> tuple[User, dict[str, str]]:
     role = db_session.scalar(select(Role).where(Role.name == role_name))
     if role is None:
-        role = Role(name=role_name)
+        role = Role(
+            name=role_name,
+            scope="CUSTOMER" if role_name == "CUSTOMER" else "GOVERNMENT",
+            is_super_admin=role_name == "ADMIN_GOVERNMENT",
+        )
         db_session.add(role)
         db_session.flush()
     user = User(
@@ -77,6 +82,29 @@ def add_product_and_location(
     db_session.add(product)
     db_session.commit()
     return product, city
+
+
+def test_officer_directory_uses_active_government_role_scope(
+    client,
+    db_session,
+    test_settings,
+) -> None:
+    role_name = f"Custom Officer {uuid4().hex[:8]}"
+    officer, headers = add_user(db_session, test_settings, role_name=role_name)
+    officer.roles[0].permissions.append(
+        Permission(
+            key="reports.view",
+            module="reports",
+            action="view",
+            label="View reports",
+        )
+    )
+    db_session.commit()
+
+    response = client.get("/api/v1/admin/officers", headers=headers)
+
+    assert response.status_code == 200
+    assert response.json() == [{"id": str(officer.id), "username": officer.username}]
 
 
 def price_payload(product_id, *, amount: str, effective_from: date, price_type="MAXIMUM_RETAIL"):

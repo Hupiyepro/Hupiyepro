@@ -46,7 +46,7 @@ def product_sequence_values(monkeypatch):
 def create_admin(client, db_session) -> dict[str, str]:
     role = db_session.scalar(select(Role).where(Role.name == "ADMIN_GOVERNMENT"))
     if role is None:
-        role = Role(name="ADMIN_GOVERNMENT")
+        role = Role(name="ADMIN_GOVERNMENT", is_super_admin=True)
         db_session.add(role)
     username = f"stage2-admin-{uuid4().hex[:12]}"
     db_session.add(
@@ -99,7 +99,7 @@ def test_product_routes_require_government_admin_and_generate_unique_identifiers
     assert client.get("/api/v1/admin/products").status_code == 401
     assert client.get("/api/v1/admin/scans").status_code == 401
 
-    customer_role = Role(name="CUSTOMER")
+    customer_role = Role(name="CUSTOMER", scope="CUSTOMER")
     customer = User(
         username="stage2-customer",
         password_hash=hash_password(ADMIN_PASSWORD),
@@ -334,7 +334,7 @@ def test_product_qr_printing_uses_inclusive_local_qr_registration_dates_and_admi
         == 401
     )
 
-    customer_role = Role(name="CUSTOMER")
+    customer_role = Role(name="CUSTOMER", scope="CUSTOMER")
     customer = User(
         username=f"qr-print-customer-{uuid4().hex[:8]}",
         password_hash=hash_password(ADMIN_PASSWORD),

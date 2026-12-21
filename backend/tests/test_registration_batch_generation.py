@@ -26,7 +26,7 @@ ADMIN_PASSWORD = "Strong-government-password-41"
 def create_admin(client, db_session):
     role = db_session.scalar(select(Role).where(Role.name == "ADMIN_GOVERNMENT"))
     if role is None:
-        role = Role(name="ADMIN_GOVERNMENT")
+        role = Role(name="ADMIN_GOVERNMENT", is_super_admin=True)
         db_session.add(role)
     username = f"batch-gen-admin-{uuid4().hex[:12]}"
     db_session.add(

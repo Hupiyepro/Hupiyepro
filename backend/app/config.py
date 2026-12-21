@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     db_name: str | None = None
     db_ssl: bool = False
     jwt_secret_key: SecretStr = Field(min_length=32)
+    bootstrap_gov_admin_password: SecretStr | None = Field(default=None, repr=False)
+    bootstrap_gov_admin_role_name: str = "ADMIN_GOVERNMENT"
+    bootstrap_gov_admin_allow_super_admin: bool = False
     app_environment: Literal["development", "test", "production"] = "production"
     jwt_issuer: str = "hubiye-2"
     jwt_audience: str = "hubiye-2-admin"
@@ -67,16 +70,6 @@ class Settings(BaseSettings):
     twilio_account_sid: str | None = None
     twilio_auth_token: SecretStr | None = None
     twilio_from_number: str | None = None
-    otp_expiration_seconds: int = Field(default=300, gt=0, le=900)
-    otp_resend_interval_seconds: int = Field(default=60, gt=0, le=600)
-    otp_max_requests_per_hour: int = Field(default=5, gt=0, le=20)
-    otp_max_verification_attempts: int = Field(default=5, gt=0, le=10)
-    resend_api_key: SecretStr | None = Field(default=None, repr=False)
-    resend_from_email: str = "onboarding@resend.dev"
-    email_otp_enabled: bool = False
-    email_verification_expiration_seconds: int = Field(default=600, gt=0, le=1800)
-    email_verification_resend_seconds: int = Field(default=60, gt=0, le=600)
-    email_verification_max_requests_per_hour: int = Field(default=5, gt=0, le=20)
     max_batch_generation_quantity: int = Field(default=1000, gt=0, le=10000)
 
     model_config = SettingsConfigDict(
@@ -139,12 +132,6 @@ class Settings(BaseSettings):
             and (not self.textbee_api_key or not self.textbee_device_id)
         ):
             raise ValueError("TextBee requires TEXTBEE_API_KEY and TEXTBEE_DEVICE_ID when SMS is enabled")
-        if (
-            self.app_environment == "production"
-            and self.resend_api_key is not None
-            and self.resend_from_email.lower().endswith("@resend.dev")
-        ):
-            raise ValueError("Production email must use a verified sender domain")
         if not self.sms_default_country_code.isdigit() or not 1 <= len(self.sms_default_country_code) <= 4:
             raise ValueError("SMS_DEFAULT_COUNTRY_CODE must contain 1 to 4 digits")
         return self

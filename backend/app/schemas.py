@@ -6,7 +6,17 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+
+from app.security import is_common_password
 
 
 class LoginRequest(BaseModel):
@@ -21,6 +31,35 @@ class TokenResponse(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
+    must_change_password: bool = False
+
+
+class AdminPasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: SecretStr
+    new_password: SecretStr
+    confirm_password: SecretStr
+
+    @field_validator("current_password", "new_password", "confirm_password")
+    @classmethod
+    def validate_password_length(cls, value: SecretStr, info: ValidationInfo) -> SecretStr:
+        password = value.get_secret_value()
+        if info.field_name == "current_password" and len(password) < 1:
+            raise ValueError("Current password is required")
+        if info.field_name != "current_password" and len(password) < 12:
+            raise ValueError("New password must contain at least 12 characters")
+        if len(password) > 128:
+            raise ValueError("Password cannot exceed 128 characters")
+        if info.field_name == "new_password" and is_common_password(password):
+            raise ValueError("Choose a password that is not common or easily guessed")
+        return value
+
+    @model_validator(mode="after")
+    def validate_password_confirmation(self) -> AdminPasswordChangeRequest:
+        if self.new_password != self.confirm_password:
+            raise ValueError("Passwords do not match")
+        return self
 
 
 class RefreshRequest(BaseModel):
@@ -32,6 +71,9 @@ class RefreshRequest(BaseModel):
 class AdminProfile(BaseModel):
     username: str
     roles: list[str]
+    permissions: list[str] = Field(default_factory=list)
+    is_super_admin: bool = False
+    must_change_password: bool = False
 
 
 class AdminCityLocation(BaseModel):
@@ -93,7 +135,12 @@ class AdminUserItem(BaseModel):
     id: UUID
     username: str
     display_name: str | None = None
+    full_name: str | None = None
+    email: str | None = None
+    phone_number: str | None = None
     roles: list[str]
+    role_id: UUID | None = None
+    is_super_admin: bool = False
     account_status: Literal["ACTIVE", "SUSPENDED"]
     registration_date: datetime
 
@@ -105,10 +152,28 @@ class AdminUserListResponse(BaseModel):
     total: int
 
 
+class BatchSubmitterItem(BaseModel):
+    id: UUID
+    username: str
+    display_name: str | None
+
+
+class BatchSubmitterListResponse(BaseModel):
+    items: list[BatchSubmitterItem]
+    page: int
+    page_size: int
+    total: int
+
+
 class AdminUserDetail(BaseModel):
     id: UUID
     username: str
+    full_name: str | None = None
+    email: str | None = None
+    phone_number: str | None = None
     roles: list[str]
+    role_id: UUID | None = None
+    is_super_admin: bool = False
     account_status: Literal["ACTIVE", "SUSPENDED"]
     registration_date: datetime
     failed_login_attempts: int
@@ -117,77 +182,124 @@ class AdminUserDetail(BaseModel):
 
 
 class AdminRolePermissions(BaseModel):
+    id: UUID
     name: str
     display_name: str
     description: str
     scope: Literal["GOVERNMENT", "CUSTOMER"]
     permissions: list[str]
-
-
-class SmsTestRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    phone_number: str = Field(min_length=7, max_length=24)
-    message: str = Field(min_length=1, max_length=1000)
-
-
-class SmsSettingsPatch(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    enabled: bool
-
-
-class SmsLogResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: UUID
-    recipient: str
-    message: str
-    message_type: str
-    provider: str
-    provider_message_id: str | None
-    status: str
-    error_message: str | None
-    language: str | None
+    is_active: bool
+    is_super_admin: bool
+    created_by: str | None = None
     created_at: datetime
     updated_at: datetime
 
 
-class SmsStatsResponse(BaseModel):
-    total_sent: int
-    successful_requests: int
-    failed_requests: int
-    pending_messages: int
-    usage_this_month: int
+class PermissionCatalogItem(BaseModel):
+    key: str
+    module: str
+    module_label: str
+    action: str
+    label: str
 
 
-class SmsProviderStatusResponse(BaseModel):
-    provider: str
-    enabled: bool
-    configured: bool
-    connected: bool | None
-    device: dict | None
-    stats: dict | None
-    error: str | None
+class RoleWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=2, max_length=120)
+    description: str = Field(default="", max_length=2000)
+    permission_keys: list[str] = Field(default_factory=list, max_length=120)
+    is_active: bool = True
+
+
+class GovernmentStaffCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    full_name: str = Field(min_length=2, max_length=180)
+    email: str = Field(min_length=3, max_length=254)
+    phone_number: str = Field(min_length=7, max_length=24)
+    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-z0-9._-]+$")
+    password: str = Field(min_length=12, max_length=256)
+    confirm_password: str = Field(min_length=12, max_length=256)
+    role_id: UUID
+    is_active: bool = True
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
+            raise ValueError("Enter a valid email address")
+        return normalized
+
+    @field_validator("phone_number")
+    @classmethod
+    def normalize_phone_number(cls, value: str) -> str:
+        normalized = value.strip()
+        if not re.fullmatch(r"\+?[0-9][0-9 ()-]{5,22}[0-9]", normalized):
+            raise ValueError("Enter a valid phone number")
+        digits = "".join(character for character in normalized if character.isdigit())
+        return f"+{digits}" if normalized.startswith("+") else digits
+
+    @model_validator(mode="after")
+    def validate_password_confirmation(self) -> GovernmentStaffCreate:
+        if self.password != self.confirm_password:
+            raise ValueError("Passwords do not match")
+        return self
+
+
+class GovernmentStaffUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    full_name: str | None = Field(default=None, min_length=2, max_length=180)
+    email: str | None = Field(default=None, min_length=3, max_length=254)
+    phone_number: str | None = Field(default=None, min_length=7, max_length=24)
+    username: str | None = Field(default=None, min_length=3, max_length=64, pattern=r"^[a-z0-9._-]+$")
+    password: str | None = Field(default=None, min_length=12, max_length=256)
+    confirm_password: str | None = Field(default=None, min_length=12, max_length=256)
+    role_id: UUID | None = None
+    is_active: bool | None = None
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        normalized = value.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
+            raise ValueError("Enter a valid email address")
+        return normalized
+
+    @field_validator("phone_number")
+    @classmethod
+    def normalize_phone_number(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        normalized = value.strip()
+        if not re.fullmatch(r"\+?[0-9][0-9 ()-]{5,22}[0-9]", normalized):
+            raise ValueError("Enter a valid phone number")
+        digits = "".join(character for character in normalized if character.isdigit())
+        return f"+{digits}" if normalized.startswith("+") else digits
+
+    @model_validator(mode="after")
+    def validate_password_confirmation(self) -> GovernmentStaffUpdate:
+        if self.password is not None and self.password != self.confirm_password:
+            raise ValueError("Passwords do not match")
+        if self.confirm_password is not None and self.password is None:
+            raise ValueError("Password is required when confirmation is provided")
+        return self
 
 
 class AdminUserRoleUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    role_names: list[Literal["ADMIN_GOVERNMENT", "CUSTOMER"]] = Field(min_length=1, max_length=2)
+    role_names: list[str] = Field(min_length=1, max_length=1)
 
 
 class AdminUserStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     is_active: bool
-
-
-class GovernmentStaffCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    username: str = Field(min_length=3, max_length=64, pattern=r"^[a-z0-9._-]+$")
-    password: str = Field(min_length=12, max_length=256)
-    role_name: Literal["ADMIN_GOVERNMENT"] = "ADMIN_GOVERNMENT"
 
 
 class DashboardStats(BaseModel):
@@ -441,6 +553,23 @@ class AdminScanItem(BaseModel):
 
 class AdminScanListResponse(BaseModel):
     items: list[AdminScanItem]
+    page: int
+    page_size: int
+    total: int
+
+
+class AdminAuditLogItem(BaseModel):
+    id: UUID
+    event_type: str
+    actor_username: str | None
+    resource_type: str | None
+    resource_id: str | None
+    metadata: dict | None
+    created_at: datetime
+
+
+class AdminAuditLogListResponse(BaseModel):
+    items: list[AdminAuditLogItem]
     page: int
     page_size: int
     total: int
@@ -850,38 +979,8 @@ class BatchListItem(BaseModel):
     created_at: datetime
 
 
-class CustomerOtpResponse(BaseModel):
-    message: str
-    expires_in_seconds: int
-    resend_after_seconds: int
-    verification_required: bool = True
-
-
-class EmailOtpStatusResponse(BaseModel):
-    enabled: bool
-
-
-class CustomerEmailVerificationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    email: str = Field(
-        max_length=254,
-        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
-    )
-    otp_code: str = Field(pattern=r"^\d{6}$")
-
-
-class CustomerEmailVerificationResendRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    email: str = Field(
-        max_length=254,
-        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
-    )
-
-
 class CustomerRegisterRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid")
 
     full_name: str = Field(min_length=2, max_length=120)
     phone_number: str = Field(pattern=r"^\+[1-9]\d{7,14}$")
@@ -889,39 +988,63 @@ class CustomerRegisterRequest(BaseModel):
         max_length=254,
         pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
     )
-    password: str = Field(min_length=12, max_length=128)
-    confirm_password: str = Field(min_length=12, max_length=128)
+    password: SecretStr
+    confirm_password: SecretStr
     terms_accepted: bool
     privacy_accepted: bool
     remember_me: bool = False
     sms_notifications: bool = False
     preferred_language: Literal["en", "so"] = "en"
 
+    @field_validator("full_name", "phone_number", "email", mode="before")
+    @classmethod
+    def strip_registration_text(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("password", "confirm_password")
+    @classmethod
+    def validate_password_length(cls, value: SecretStr) -> SecretStr:
+        password = value.get_secret_value()
+        if len(password) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        if len(password) > 128:
+            raise ValueError("Password cannot exceed 128 characters")
+        return value
+
     @model_validator(mode="after")
     def validate_password_confirmation(self) -> CustomerRegisterRequest:
-        if self.password != self.confirm_password:
+        password = self.password.get_secret_value()
+        if password != self.confirm_password.get_secret_value():
             raise ValueError("Passwords do not match")
-        if (
-            not re.search(r"[a-z]", self.password)
-            or not re.search(r"[A-Z]", self.password)
-            or not re.search(r"\d", self.password)
-            or not re.search(r"[^A-Za-z0-9]", self.password)
-        ):
-            raise ValueError(
-                "Password must include uppercase and lowercase letters, a number, and a symbol"
-            )
+        if is_common_password(password):
+            raise ValueError("Choose a password that is not common or easily guessed")
         if not self.terms_accepted or not self.privacy_accepted:
             raise ValueError("Terms and Privacy Notice acceptance is required")
         return self
 
 
 class CustomerLoginRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid")
 
     identifier: str | None = Field(default=None, min_length=3, max_length=254)
     phone_number: str | None = Field(default=None, pattern=r"^\+[1-9]\d{7,14}$")
-    password: str = Field(min_length=1, max_length=128)
+    password: SecretStr
     remember_me: bool = False
+
+    @field_validator("identifier", "phone_number", mode="before")
+    @classmethod
+    def strip_login_identifier(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_length(cls, value: SecretStr) -> SecretStr:
+        password = value.get_secret_value()
+        if len(password) < 1:
+            raise ValueError("Password is required")
+        if len(password) > 128:
+            raise ValueError("Password cannot exceed 128 characters")
+        return value
 
     @model_validator(mode="after")
     def require_one_identifier(self) -> CustomerLoginRequest:
@@ -971,29 +1094,22 @@ class CustomerSessionResponse(BaseModel):
 class CustomerPasswordChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    current_password: str = Field(min_length=1, max_length=128)
-    new_password: str = Field(min_length=10, max_length=128)
+    current_password: SecretStr
+    new_password: SecretStr
 
-
-class CustomerPasswordResetRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    identifier: str = Field(min_length=3, max_length=254)
-
-
-class CustomerPasswordResetConfirm(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    identifier: str = Field(min_length=3, max_length=254)
-    otp_code: str = Field(pattern=r"^\d{6}$")
-    new_password: str = Field(min_length=10, max_length=128)
-    confirm_password: str = Field(min_length=10, max_length=128)
-
-    @model_validator(mode="after")
-    def validate_password_confirmation(self) -> CustomerPasswordResetConfirm:
-        if self.new_password != self.confirm_password:
-            raise ValueError("Passwords do not match")
-        return self
+    @field_validator("current_password", "new_password")
+    @classmethod
+    def validate_password_length(cls, value: SecretStr, info) -> SecretStr:
+        password = value.get_secret_value()
+        if info.field_name == "current_password" and len(password) < 1:
+            raise ValueError("Current password is required")
+        if info.field_name == "new_password" and len(password) < 8:
+            raise ValueError("New password must be at least 8 characters")
+        if len(password) > 128:
+            raise ValueError("Password cannot exceed 128 characters")
+        if info.field_name == "new_password" and is_common_password(password):
+            raise ValueError("Choose a password that is not common or easily guessed")
+        return value
 
 
 class PublicProductSummary(BaseModel):

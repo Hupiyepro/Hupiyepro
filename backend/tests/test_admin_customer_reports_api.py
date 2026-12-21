@@ -19,7 +19,11 @@ from app.security import create_access_token, hash_password
 def create_user(db_session, role_name: str, *, profile: CustomerProfile | None = None) -> User:
     role = db_session.scalar(select(Role).where(Role.name == role_name))
     if role is None:
-        role = Role(name=role_name)
+        role = Role(
+            name=role_name,
+            scope="CUSTOMER" if role_name == "CUSTOMER" else "GOVERNMENT",
+            is_super_admin=role_name == "ADMIN_GOVERNMENT",
+        )
     user = User(
         username=f"{role_name.lower()}-{uuid4().hex[:10]}",
         password_hash=hash_password("Strong-test-password-41"),

@@ -46,7 +46,7 @@ def product_sequences(monkeypatch):
 def create_admin(client, db_session):
     role = db_session.scalar(select(Role).where(Role.name == "ADMIN_GOVERNMENT"))
     if role is None:
-        role = Role(name="ADMIN_GOVERNMENT")
+        role = Role(name="ADMIN_GOVERNMENT", is_super_admin=True)
         db_session.add(role)
     username = f"batch-admin-{uuid4().hex[:12]}"
     db_session.add(User(username=username, password_hash=hash_password(ADMIN_PASSWORD), roles=[role]))
@@ -581,7 +581,7 @@ def test_batch_importer_submitter_metadata_and_user_search(
     category_id, manufacturer_id = create_catalog_records(client, headers)
     customer_role = db_session.scalar(select(Role).where(Role.name == "CUSTOMER"))
     if customer_role is None:
-        customer_role = Role(name="CUSTOMER")
+        customer_role = Role(name="CUSTOMER", scope="CUSTOMER")
         db_session.add(customer_role)
         db_session.flush()
     submitter = User(
@@ -628,9 +628,9 @@ def test_batch_importer_submitter_metadata_and_user_search(
         params={"submitted_by": "Registered Batch Submitter"},
     )
     users = client.get(
-        "/api/v1/admin/users",
+        "/api/v1/admin/batch-submitters",
         headers=headers,
-        params={"role_name": "CUSTOMER", "search": "Registered Batch Submitter"},
+        params={"search": "Registered Batch Submitter"},
     )
 
     assert updated.status_code == 200, updated.text
@@ -1142,7 +1142,7 @@ def test_registration_batch_routes_require_government_admin(
     client, db_session, test_settings
 ):
     assert client.get("/api/v1/admin/product-registration-batches").status_code == 401
-    customer_role = Role(name="CUSTOMER")
+    customer_role = Role(name="CUSTOMER", scope="CUSTOMER")
     customer = User(
         username=f"batch-customer-{uuid4().hex[:8]}",
         password_hash=hash_password(ADMIN_PASSWORD),

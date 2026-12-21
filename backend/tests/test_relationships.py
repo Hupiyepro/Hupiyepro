@@ -34,8 +34,8 @@ from app.security import hash_password
 
 
 def test_catalogue_and_identity_relationships_join_and_eager_load(db_session) -> None:
-    admin_role = Role(name="ADMIN_GOVERNMENT")
-    customer_role = Role(name="CUSTOMER")
+    admin_role = Role(name="ADMIN_GOVERNMENT", is_super_admin=True)
+    customer_role = Role(name="CUSTOMER", scope="CUSTOMER")
     admin = User(
         username="relationship-admin",
         password_hash=hash_password("Relationship-test-password-41"),

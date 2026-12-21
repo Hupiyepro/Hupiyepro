@@ -693,7 +693,11 @@ def list_government_officers(
     officers = db.scalars(
         select(User)
         .join(User.roles)
-        .where(Role.name == "ADMIN_GOVERNMENT", User.is_active.is_(True))
+        .where(
+            Role.scope == "GOVERNMENT",
+            Role.is_active.is_(True),
+            User.is_active.is_(True),
+        )
         .order_by(User.created_at.desc(), User.id.desc())
         .distinct()
     )
@@ -775,7 +779,8 @@ def update_price_report(
             .where(
                 User.id == next_assignee,
                 User.is_active.is_(True),
-                Role.name == "ADMIN_GOVERNMENT",
+                Role.scope == "GOVERNMENT",
+                Role.is_active.is_(True),
             )
         )
         if assignee is None:

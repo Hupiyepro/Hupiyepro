@@ -2,7 +2,29 @@ import socket
 
 from sqlalchemy.engine import make_url
 
-from app.config import Settings
+from app.config import Settings, normalize_origin
+
+
+def test_origin_normalization_and_multiple_origins() -> None:
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
+        jwt_secret_key="configuration-test-secret-value-at-least-32",
+        app_environment="production",
+        cors_origins=(
+            " https://hubiye-pro-frontend.vercel.app/ , "
+            "http://localhost:5173, https://example.com/"
+        ),
+    )
+
+    assert settings.allowed_origins == [
+        "https://hubiye-pro-frontend.vercel.app",
+        "http://localhost:5173",
+        "https://example.com",
+    ]
+    assert normalize_origin("HTTPS://Example.COM:443/") == "https://example.com"
+    assert normalize_origin("*") is None
+    assert normalize_origin("https://example.com/some/path") is None
 
 
 def test_settings_builds_safe_postgresql_url_from_db_fields() -> None:

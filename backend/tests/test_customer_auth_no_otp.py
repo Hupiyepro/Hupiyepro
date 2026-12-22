@@ -1,7 +1,12 @@
 from uuid import uuid4
 
+import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
+from starlette.requests import Request
 
+from app.api.v1.customers import _validate_customer_auth_origin
+from app.config import Settings
 from app.models import (
     AuthSession,
     CustomerProfile,
@@ -11,6 +16,65 @@ from app.models import (
     User,
 )
 from app.security import hash_password, verify_password
+
+
+def origin_request(origin: str | None) -> Request:
+    headers = [] if origin is None else [(b"origin", origin.encode("ascii"))]
+    return Request({"type": "http", "headers": headers})
+
+
+def customer_origin_settings(cors_origins: str) -> Settings:
+    return Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
+        jwt_secret_key="unit-test-signing-key-with-at-least-32-characters",
+        app_environment="test",
+        cors_origins=cors_origins,
+    )
+
+
+@pytest.mark.parametrize(
+    ("origin", "cors_origins"),
+    [
+        ("https://hubiye-pro-frontend.vercel.app", "https://hubiye-pro-frontend.vercel.app"),
+        ("http://localhost:5173", "http://localhost:5173"),
+        ("https://hubiye-pro-frontend.vercel.app/", "https://hubiye-pro-frontend.vercel.app"),
+        (
+            "http://127.0.0.1:5173",
+            "https://hubiye-pro-frontend.vercel.app,http://127.0.0.1:5173",
+        ),
+    ],
+)
+def test_customer_auth_accepts_allowed_origins(origin: str, cors_origins: str) -> None:
+    _validate_customer_auth_origin(
+        origin_request(origin),
+        customer_origin_settings(cors_origins),
+    )
+
+
+def test_customer_auth_accepts_missing_origin_header() -> None:
+    _validate_customer_auth_origin(
+        origin_request(None),
+        customer_origin_settings("https://hubiye-pro-frontend.vercel.app"),
+    )
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://untrusted.example",
+        "https://hubiye-pro-frontend.vercel.app.evil.example",
+        "http://hubiye-pro-frontend.vercel.app",
+        "*",
+    ],
+)
+def test_customer_auth_rejects_untrusted_origins(origin: str) -> None:
+    with pytest.raises(HTTPException) as exc:
+        _validate_customer_auth_origin(
+            origin_request(origin),
+            customer_origin_settings("https://hubiye-pro-frontend.vercel.app"),
+        )
+    assert exc.value.status_code == 403
 
 
 def test_registration_hashes_chosen_password_and_logs_in_without_verification(

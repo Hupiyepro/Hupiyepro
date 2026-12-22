@@ -5,6 +5,7 @@ import socket
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -15,6 +16,33 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 # Keep the optional Supabase export available for explicit deployment setup, but do
 # not silently override a working local `.env` merely because the export exists.
 ENV_FILE = BACKEND_DIR / ".env"
+
+
+def normalize_origin(value: str) -> str | None:
+    """Normalize an allowed browser origin without accepting URLs or wildcard values."""
+    candidate = value.strip().rstrip("/")
+    if not candidate:
+        return None
+
+    try:
+        parsed = urlsplit(candidate)
+        if parsed.scheme.lower() not in {"http", "https"}:
+            return None
+        if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            return None
+        if parsed.path or parsed.query or parsed.fragment:
+            return None
+        port = parsed.port
+    except (ValueError, UnicodeError):
+        return None
+
+    scheme = parsed.scheme.lower()
+    hostname = parsed.hostname.lower()
+    if ":" in hostname:
+        hostname = f"[{hostname}]"
+    if port is not None and not ((scheme == "http" and port == 80) or (scheme == "https" and port == 443)):
+        return f"{scheme}://{hostname}:{port}"
+    return f"{scheme}://{hostname}"
 
 
 def local_development_origins() -> list[str]:
@@ -57,7 +85,10 @@ class Settings(BaseSettings):
     jwt_audience: str = "hubiye-2-admin"
     refresh_token_days: int = Field(default=7, gt=0, le=30)
     access_token_minutes: int = Field(default=15, gt=0, le=60)
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "https://hubiye-pro-frontend.vercel.app"
+    )
     public_verification_base_url: str = "http://localhost:5173"
     media_storage_dir: Path = Path(__file__).resolve().parents[1] / "storage"
     sms_provider: Literal["disabled", "mock", "twilio", "textbee"] = "disabled"
@@ -138,9 +169,17 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins(self) -> list[str]:
-        origins = [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+        origins = []
+        for origin in self.cors_origins.split(","):
+            normalized = normalize_origin(origin)
+            if normalized is not None:
+                origins.append(normalized)
         if self.app_environment == "development":
-            origins.extend(local_development_origins())
+            origins.extend(
+                normalized
+                for origin in local_development_origins()
+                if (normalized := normalize_origin(origin)) is not None
+            )
         return list(dict.fromkeys(origins))
 
 

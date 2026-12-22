@@ -23,7 +23,7 @@ from app.api.v1.auth import (
     revoke_auth_session,
     unauthorized,
 )
-from app.config import Settings, get_settings
+from app.config import Settings, get_settings, normalize_origin
 from app.database import get_db
 from app.models import (
     AuthSession,
@@ -89,9 +89,14 @@ CUSTOMER_REFRESH_COOKIE_PATH = "/api/v1/auth/customer"
 PHONE_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_RE = re.compile(r"^[a-z0-9._-]{3,64}$", re.IGNORECASE)
+
+
 def _validate_customer_auth_origin(request: Request, settings: Settings) -> None:
     origin = request.headers.get("origin")
-    if origin is not None and origin not in settings.allowed_origins:
+    if origin is None:
+        return
+    normalized_origin = normalize_origin(origin)
+    if normalized_origin is None or normalized_origin not in settings.allowed_origins:
         raise HTTPException(status_code=403, detail="Request origin is not allowed")
 
 

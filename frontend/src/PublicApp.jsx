@@ -1922,7 +1922,7 @@ function PublicApp() {
       <footer className="public-footer">
         <div className="footer-main">
           <a className="public-brand" href="/" onClick={(event) => { event.preventDefault(); navigate('/') }}><BrandLogo className="public-brand-mark" surface={theme === 'dark' ? 'dark' : 'light'} /></a>
-          <p>{t('Verify products. Ensure quality--testadhfadkf .')}</p>
+          <p>{t('Verify products. Ensure quality 1 .')}</p>
           <div className="footer-links">{[['Products', '/products'], ['Latest products', '/latest'], ['About us', '/about'], ['Contact', '/contact']].map(([label, path]) => <a href={path} key={path} onClick={(event) => { event.preventDefault(); navigate(path) }}>{t(label)}</a>)}</div>
         </div>
         <div className="footer-bottom"><span>{t('© HUBIYE PRO · Product verification & quality assurance')}</span></div>

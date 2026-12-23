@@ -364,8 +364,4 @@ migration applied. Never point integration tests at production data.
   error monitoring, and a tested restore procedure before public deployment.
 - Do not publish seeded/sample products or prices as government-approved
   records. Register products only with actual product images and authorized
-  government review.
-#   H u p i y e p r o 1  
- #   H u p i y e p r o 1  
- # Hupiyepro1
-# Hupiyepro1
+ government review.

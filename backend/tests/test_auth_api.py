@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException, Request
 from sqlalchemy import select
 
+from app import cli as app_cli
 from app.api.v1.auth import MAX_LOGIN_FAILURES_PER_IP, require_government_admin
 from app.cli import bootstrap_government_admin
 from app.models import (
@@ -116,6 +117,95 @@ def test_database_health_allows_configured_vercel_origin(client) -> None:
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "https://hubiyepro.vercel.app"
     assert response.headers["access-control-allow-credentials"] == "true"
+
+
+def test_create_admin_assigns_active_government_super_admin_and_can_authenticate(
+    client,
+    db_session,
+    monkeypatch,
+    capsys,
+) -> None:
+    role = Role(
+        name="CLI Government Super Admin",
+        scope="GOVERNMENT",
+        is_super_admin=True,
+        is_active=True,
+    )
+    db_session.add(role)
+    db_session.commit()
+
+    password = "Local-Test-Admin-Passphrase-924!"
+    password_prompts = iter((password, password))
+    monkeypatch.setattr(app_cli, "SessionLocal", lambda: db_session)
+    monkeypatch.setattr(app_cli, "getpass", lambda _prompt: next(password_prompts))
+
+    app_cli.create_admin(" UserAdmin ")
+
+    user = db_session.scalar(select(User).where(User.username == "useradmin"))
+    assert user is not None
+    assert user.is_active
+    assert len(user.roles) == 1
+    assert user.roles[0].id == role.id
+    assert user.roles[0].is_super_admin
+    assert password not in user.password_hash
+    assert capsys.readouterr().out.strip() == "Government administrator 'useradmin' created."
+
+    login_response = client.post(
+        "/api/v1/auth/login",
+        json={"username": "useradmin", "password": password},
+    )
+    assert login_response.status_code == 200
+    profile = client.get(
+        "/api/v1/admin/me",
+        headers={"Authorization": f"Bearer {login_response.json()['access_token']}"},
+    )
+    assert profile.status_code == 200
+    assert profile.json()["is_super_admin"] is True
+    assert profile.json()["roles"] == ["CLI Government Super Admin"]
+
+
+def test_create_admin_requires_active_government_super_admin_without_creating_user(
+    db_session,
+    monkeypatch,
+) -> None:
+    role = Role(
+        name="Inactive Super Admin",
+        scope="GOVERNMENT",
+        is_super_admin=True,
+        is_active=False,
+    )
+    db_session.add(role)
+    db_session.commit()
+    password = "Local-Test-Admin-Passphrase-924!"
+    password_prompts = iter((password, password))
+    monkeypatch.setattr(app_cli, "SessionLocal", lambda: db_session)
+    monkeypatch.setattr(app_cli, "getpass", lambda _prompt: next(password_prompts))
+
+    with pytest.raises(SystemExit, match="Active Government Super Admin role is missing"):
+        app_cli.create_admin("useradmin")
+
+    assert db_session.scalar(select(User.id).where(User.username == "useradmin")) is None
+
+
+def test_create_admin_refuses_duplicate_username_without_creating_another_user(
+    db_session,
+    monkeypatch,
+) -> None:
+    role = Role(name="Existing Role", scope="GOVERNMENT", is_super_admin=True, is_active=True)
+    existing_user = User(username="useradmin", password_hash="already-hashed", roles=[role])
+    db_session.add(existing_user)
+    db_session.commit()
+    password = "Local-Test-Admin-Passphrase-924!"
+    password_prompts = iter((password, password))
+    monkeypatch.setattr(app_cli, "SessionLocal", lambda: db_session)
+    monkeypatch.setattr(app_cli, "getpass", lambda _prompt: next(password_prompts))
+
+    with pytest.raises(SystemExit, match="already exists"):
+        app_cli.create_admin("USERADMIN")
+
+    assert db_session.scalar(
+        select(User.id).where(User.username == "useradmin")
+    ) == existing_user.id
 
 
 def test_admin_login_returns_rotating_tokens_and_protected_profile(client, db_session) -> None:

@@ -53,6 +53,34 @@ secret of at least 32 characters. Keep `APP_ENVIRONMENT=development` and use
 Optional SMS provider credentials and the one-time bootstrap administrator
 password belong only in the backend's secret environment, never in the frontend.
 
+### Creating a government administrator
+
+The CLI needs the database connection, but does not issue JWTs and therefore
+does not need `JWT_SECRET_KEY`. Keep the actual Neon URL in the ignored
+`backend/.env` file or in the process environment; do not put it in source
+control. The checked-in `.env.example` contains a local placeholder, not a
+production connection. From Git Bash:
+
+```bash
+cd /c/Users/dggem/OneDrive/Desktop/Hupiyepro-main/backend
+if [ ! -f .env ]; then cp .env.example .env; fi
+notepad.exe .env
+```
+
+Replace `DATABASE_URL` with the intended Neon URL before continuing. Then run
+the CLI from this `backend` directory:
+
+```bash
+uv run python -m app.cli create-admin --username useradmin
+```
+
+The command prompts twice for a password without echoing it, hashes it using
+the existing password hasher, refuses duplicate usernames, and requires an
+active Government-scoped Super Admin role. On success it prints
+`Government administrator 'useradmin' created.` Sign in at
+`https://hubiyepro.vercel.app/admin` with that username and the password you
+entered. The API issues the session using Render's configured JWT secret.
+
 Backend environment variables:
 
 | Variable | Required / purpose | Configure in |

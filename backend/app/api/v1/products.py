@@ -1749,11 +1749,11 @@ def export_qr_labels(
     db: DbSession,
     _: GovernmentAdmin,
     settings: AppSettings,
-    start_date: date | None = Query(default=None),
-    end_date: date | None = Query(default=None),
-    category_id: UUID | None = Query(default=None),
-    manufacturer_id: UUID | None = Query(default=None),
-    serial_ids: list[UUID] | None = Query(default=None),
+    start_date: Annotated[date | None, Query()] = None,
+    end_date: Annotated[date | None, Query()] = None,
+    category_id: Annotated[UUID | None, Query()] = None,
+    manufacturer_id: Annotated[UUID | None, Query()] = None,
+    serial_ids: Annotated[list[UUID] | None, Query()] = None,
 ) -> Response:
     if start_date and end_date and start_date > end_date:
         raise HTTPException(status_code=422, detail="Start date must not be after end date")

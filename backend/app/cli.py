@@ -27,10 +27,16 @@ def create_admin(username: str) -> None:
         if db.scalar(select(User.id).where(User.username == normalized_username)) is not None:
             raise SystemExit("An account with that username already exists.")
         admin_role = db.scalar(
-            select(Role).where(Role.is_super_admin.is_(True), Role.is_active.is_(True))
+            select(Role).where(
+                Role.scope == "GOVERNMENT",
+                Role.is_super_admin.is_(True),
+                Role.is_active.is_(True),
+            )
         )
         if admin_role is None:
-            raise SystemExit("Government role is missing; apply database migrations first.")
+            raise SystemExit(
+                "Active Government Super Admin role is missing; no account was created."
+            )
         user = User(
             username=normalized_username,
             password_hash=hash_password(password),

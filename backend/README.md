@@ -40,10 +40,13 @@ the blueprint so active sessions are not invalidated. Set
 
 For Vercel, use `frontend` as the project root, `npm run build` as the build
 command, and `dist` as the output directory. Set
-`VITE_API_BASE_URL=/api/v1`; the rewrite in `frontend/vercel.json` forwards
-`/api/*` to `https://hupiyepro-sb6v.onrender.com/api/*` and sends other paths
-to the frontend SPA. The frontend falls back to this same-origin API path if a
-production build accidentally receives a loopback API URL.
+`VITE_API_BASE_URL=https://hupiyepro.onrender.com/api/v1` in the Vercel project
+environment. The production API origin is `https://hupiyepro.onrender.com`;
+the API base path is `/api/v1`. The rewrite in `frontend/vercel.json`
+is a same-origin fallback: it forwards `/api/*` to
+`https://hupiyepro.onrender.com/api/*` without adding another API prefix, then
+sends other paths to the frontend SPA. If the production build accidentally
+receives a loopback API URL, the frontend also falls back to that rewrite.
 
 For local development, copy `backend/.env.example` to `backend/.env`, set a
 local PostgreSQL `DATABASE_URL`, and replace the JWT placeholder with a random
@@ -128,7 +131,7 @@ Backend environment variables:
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Required only with `SMS_PROVIDER=twilio` | Backend secrets |
 | `BOOTSTRAP_GOV_ADMIN_PASSWORD`, `BOOTSTRAP_GOV_ADMIN_ROLE_NAME`, `BOOTSTRAP_GOV_ADMIN_ALLOW_SUPER_ADMIN` | Optional one-time bootstrap; remove password after use | Backend secret for the one-time operation |
 | `MAX_BATCH_GENERATION_QUANTITY` | Optional product-batch cap | Backend only |
-| `VITE_API_BASE_URL` | Set to `/api/v1` for the Vercel production build | Vercel |
+| `VITE_API_BASE_URL` | Set to `https://hupiyepro.onrender.com/api/v1` | Vercel |
 | `VITE_PUBLIC_BASE_URL` | Optional public frontend URL for local tooling | Local frontend |
 | `HUBIYE_DEV_HTTPS_KEY_FILE`, `HUBIYE_DEV_HTTPS_CERT_FILE` | Optional local HTTPS file paths; not browser variables | Local dev process only |
 

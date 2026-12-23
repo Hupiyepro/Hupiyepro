@@ -79,7 +79,9 @@ optional alternative to `DATABASE_URL`; set all four connection identity fields
 Neon-provided `DATABASE_URL` in Render.
 
 Before upgrading an existing Neon database, take a backup and inspect
-`uv run alembic current` and `uv run alembic history` from `backend`. The
+`uv run alembic current` and `uv run alembic history` from `backend`. Run these
+commands from `backend` so `uv` uses `backend/pyproject.toml` and `backend/.venv`,
+not the unrelated repository-root `.venv`. The
 automatic deploy migration runs the checked-in chain from `0001_stage_1` through
 `0014_temporary_admin_password`. Its upgrade steps create/add schema objects,
 backfill or normalize existing values, and adjust constraints; they do not drop
@@ -87,6 +89,11 @@ tables or columns. They assume the schema is either fresh or accurately tracked
 by `alembic_version`: if tables exist without a matching Alembic history, stop
 and inspect the schema instead of stamping or retrying blindly. Downgrades are
 not part of deployment and may remove data.
+
+The Render blueprint keeps `autoDeploy` disabled intentionally. After reviewing
+the production backup and current migration state, deploy it manually; do not
+enable unattended production migrations until the existing Neon schema is
+confirmed to match Alembic's history.
 
 ## Batch product registration
 

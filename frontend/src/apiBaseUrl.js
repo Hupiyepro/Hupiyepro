@@ -1,3 +1,4 @@
+
 const configuredApiUrl = import.meta.env.VITE_API_BASE_URL?.trim()
 
 function isLoopbackHost(hostname) {
@@ -11,7 +12,12 @@ function resolveApiBaseUrl() {
     return `${window.location.protocol}//${window.location.hostname}:8000/api/v1`
   }
 
+  if (configuredApiUrl.startsWith('/')) {
+    return `${window.location.origin}${configuredApiUrl}`.replace(/\/+$/, '')
+  }
+
   const apiUrl = new URL(configuredApiUrl)
+
   if (
     import.meta.env.DEV &&
     isLoopbackHost(apiUrl.hostname) &&
@@ -19,9 +25,11 @@ function resolveApiBaseUrl() {
   ) {
     apiUrl.hostname = window.location.hostname
   }
+
   if (import.meta.env.DEV && window.location.protocol === 'https:') {
     apiUrl.protocol = 'https:'
   }
+
   return apiUrl.toString().replace(/\/+$/, '')
 }
 

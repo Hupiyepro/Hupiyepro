@@ -18,6 +18,10 @@ function resolveApiBaseUrl() {
 
   const apiUrl = new URL(configuredApiUrl)
 
+  if (!import.meta.env.DEV && isLoopbackHost(apiUrl.hostname)) {
+    return `${window.location.origin}/api/v1`
+  }
+
   if (
     import.meta.env.DEV &&
     isLoopbackHost(apiUrl.hostname) &&

@@ -2,7 +2,7 @@ import socket
 
 from sqlalchemy.engine import make_url
 
-from app.config import Settings, normalize_origin
+from app.config import DatabaseSettings, Settings, normalize_origin
 
 
 def test_origin_normalization_and_multiple_origins() -> None:
@@ -12,19 +12,40 @@ def test_origin_normalization_and_multiple_origins() -> None:
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
         cors_origins=(
-            " https://hubiye-pro-frontend.vercel.app/ , "
+            " https://hubiyepro.vercel.app/ , "
             "http://localhost:5173, https://example.com/"
         ),
     )
 
     assert settings.allowed_origins == [
-        "https://hubiye-pro-frontend.vercel.app",
+        "https://hubiyepro.vercel.app",
         "http://localhost:5173",
         "https://example.com",
     ]
     assert normalize_origin("HTTPS://Example.COM:443/") == "https://example.com"
     assert normalize_origin("*") is None
     assert normalize_origin("https://example.com/some/path") is None
+
+
+def test_neon_style_database_url_uses_psycopg_and_requires_tls() -> None:
+    settings = DatabaseSettings(
+        _env_file=None,
+        database_url="postgresql://user:password@ep-example.neon.tech:5432/hubiye",
+    )
+
+    url = make_url(settings.database_url)
+
+    assert url.drivername == "postgresql+psycopg"
+    assert url.query["sslmode"] == "require"
+
+
+def test_database_settings_do_not_require_jwt_secret() -> None:
+    settings = DatabaseSettings(
+        _env_file=None,
+        database_url="postgresql://user:password@localhost:5432/hubiye?sslmode=disable",
+    )
+
+    assert settings.database_url.startswith("postgresql+psycopg://")
 
 
 def test_settings_builds_safe_postgresql_url_from_db_fields() -> None:

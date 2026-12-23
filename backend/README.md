@@ -19,6 +19,75 @@ so FastAPI also uses TLS. The variables are read by Node/Python server startup,
 not exposed to browser code. In development, CORS includes the detected RFC1918
 address on both HTTP and HTTPS Vite origins.
 
+## Production deployment
+
+The Render blueprint is at the repository root in `render.yaml`. Set the Render
+service root directory to `backend` (the blueprint does this), build with
+`uv sync --frozen --no-dev`, run migrations with
+`uv run --no-sync alembic upgrade head` before deploy, and start with
+`uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+The health check is `/api/v1/health/database`; it verifies database connectivity
+and that all SQLAlchemy application tables exist.
+
+Set `DATABASE_URL` and `JWT_SECRET_KEY` as Render secret environment variables.
+Use the Neon connection URL without publishing or committing it. Standard
+`postgresql://` Neon URLs are normalized to the installed `psycopg` driver, and
+TLS (`sslmode=require`) is added if the URL does not specify an SSL mode. Do not
+set `sslmode=disable` in production. Preserve the existing JWT key when adopting
+the blueprint so active sessions are not invalidated. Set
+`APP_ENVIRONMENT=production`, `CORS_ORIGINS=https://hubiyepro.vercel.app`, and
+`PUBLIC_VERIFICATION_BASE_URL=https://hubiyepro.vercel.app`.
+
+For Vercel, use `frontend` as the project root, `npm run build` as the build
+command, and `dist` as the output directory. Set
+`VITE_API_BASE_URL=/api/v1`; the rewrite in `frontend/vercel.json` forwards
+`/api/*` to `https://hupiyepro-sb6v.onrender.com/api/*` and sends other paths
+to the frontend SPA. The frontend falls back to this same-origin API path if a
+production build accidentally receives a loopback API URL.
+
+For local development, copy `backend/.env.example` to `backend/.env`, set a
+local PostgreSQL `DATABASE_URL`, and replace the JWT placeholder with a random
+secret of at least 32 characters. Keep `APP_ENVIRONMENT=development` and use
+`sslmode=disable` only for local, non-production PostgreSQL. Vercel needs only
+`VITE_API_BASE_URL`; no database or JWT variables belong in the frontend.
+Optional SMS provider credentials and the one-time bootstrap administrator
+password belong only in the backend's secret environment, never in the frontend.
+
+Backend environment variables:
+
+| Variable | Required / purpose | Configure in |
+| --- | --- | --- |
+| `DATABASE_URL` | Required PostgreSQL URL; Neon URL belongs in secrets | Local `backend/.env`, Render secret |
+| `JWT_SECRET_KEY` | Required, random, at least 32 characters; preserve existing production key | Local `backend/.env`, Render secret |
+| `APP_ENVIRONMENT` | `development`, `test`, or `production` | Local `.env`, Render |
+| `CORS_ORIGINS` | Comma-separated allowed browser origins | Local `.env`, Render |
+| `PUBLIC_VERIFICATION_BASE_URL` | Public frontend URL used in verification links | Local `.env`, Render |
+| `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | Optional authentication policy (defaults are in `app/config.py`) | Backend only |
+| `MEDIA_STORAGE_DIR` | Optional product image and QR file storage path | Backend only |
+| `SMS_PROVIDER`, `SMS_ENABLED`, `SMS_DEFAULT_COUNTRY_CODE`, `SMS_MAX_RECIPIENTS` | Optional SMS behavior | Backend only |
+| `TEXTBEE_API_KEY`, `TEXTBEE_DEVICE_ID`, `TEXTBEE_BASE_URL` | Required only when TextBee SMS is enabled | Backend secrets |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Required only with `SMS_PROVIDER=twilio` | Backend secrets |
+| `BOOTSTRAP_GOV_ADMIN_PASSWORD`, `BOOTSTRAP_GOV_ADMIN_ROLE_NAME`, `BOOTSTRAP_GOV_ADMIN_ALLOW_SUPER_ADMIN` | Optional one-time bootstrap; remove password after use | Backend secret for the one-time operation |
+| `MAX_BATCH_GENERATION_QUANTITY` | Optional product-batch cap | Backend only |
+| `VITE_API_BASE_URL` | Set to `/api/v1` for the Vercel production build | Vercel |
+| `VITE_PUBLIC_BASE_URL` | Optional public frontend URL for local tooling | Local frontend |
+| `HUBIYE_DEV_HTTPS_KEY_FILE`, `HUBIYE_DEV_HTTPS_CERT_FILE` | Optional local HTTPS file paths; not browser variables | Local dev process only |
+
+`DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and `DB_SSL` are an
+optional alternative to `DATABASE_URL`; set all four connection identity fields
+(`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`) together. Prefer the single
+Neon-provided `DATABASE_URL` in Render.
+
+Before upgrading an existing Neon database, take a backup and inspect
+`uv run alembic current` and `uv run alembic history` from `backend`. The
+automatic deploy migration runs the checked-in chain from `0001_stage_1` through
+`0014_temporary_admin_password`. Its upgrade steps create/add schema objects,
+backfill or normalize existing values, and adjust constraints; they do not drop
+tables or columns. They assume the schema is either fresh or accurately tracked
+by `alembic_version`: if tables exist without a matching Alembic history, stop
+and inspect the schema instead of stamping or retrying blindly. Downgrades are
+not part of deployment and may remove data.
+
 ## Batch product registration
 
 After updating the backend, apply database migrations with

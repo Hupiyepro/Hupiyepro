@@ -94,6 +94,30 @@ def test_database_health_checks_configured_database(client) -> None:
     assert response.json() == {"status": "ok", "database": "connected"}
 
 
+def test_database_health_reports_missing_application_tables(client, database) -> None:
+    with database.begin() as connection:
+        connection.exec_driver_sql("DROP TABLE product_qr_codes")
+
+    response = client.get("/api/v1/health/database")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database schema is not up to date"
+
+
+def test_database_health_allows_configured_vercel_origin(client) -> None:
+    response = client.options(
+        "/api/v1/public/products",
+        headers={
+            "Origin": "https://hubiyepro.vercel.app",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://hubiyepro.vercel.app"
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
 def test_admin_login_returns_rotating_tokens_and_protected_profile(client, db_session) -> None:
     create_user(db_session, ADMIN_USERNAME, "ADMIN_GOVERNMENT")
 

@@ -9,13 +9,19 @@ from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import ArgumentError
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 # The checked-in development environment is the authoritative local configuration.
 # Keep the optional Supabase export available for explicit deployment setup, but do
 # not silently override a working local `.env` merely because the export exists.
 ENV_FILE = BACKEND_DIR / ".env"
+SETTINGS_CONFIG = SettingsConfigDict(
+    env_file=ENV_FILE,
+    env_file_encoding="utf-8",
+    extra="ignore",
+)
 
 
 def normalize_origin(value: str) -> str | None:
@@ -68,46 +74,16 @@ def local_development_origins() -> list[str]:
     return sorted(origins)
 
 
-class Settings(BaseSettings):
+class DatabaseSettings(BaseSettings):
     database_url: str = Field(repr=False)
     db_host: str | None = None
     db_port: int = Field(default=5432, gt=0, le=65535)
     db_user: str | None = None
     db_password: SecretStr | None = None
     db_name: str | None = None
-    db_ssl: bool = False
-    jwt_secret_key: SecretStr = Field(min_length=32)
-    bootstrap_gov_admin_password: SecretStr | None = Field(default=None, repr=False)
-    bootstrap_gov_admin_role_name: str = "ADMIN_GOVERNMENT"
-    bootstrap_gov_admin_allow_super_admin: bool = False
-    app_environment: Literal["development", "test", "production"] = "production"
-    jwt_issuer: str = "hubiye-2"
-    jwt_audience: str = "hubiye-2-admin"
-    refresh_token_days: int = Field(default=7, gt=0, le=30)
-    access_token_minutes: int = Field(default=15, gt=0, le=60)
-    cors_origins: str = (
-        "http://localhost:5173,http://127.0.0.1:5173,"
-        "https://hubiye-pro-frontend.vercel.app"
-    )
-    public_verification_base_url: str = "http://localhost:5173"
-    media_storage_dir: Path = Path(__file__).resolve().parents[1] / "storage"
-    sms_provider: Literal["disabled", "mock", "twilio", "textbee"] = "disabled"
-    sms_enabled: bool = False
-    textbee_api_key: SecretStr | None = None
-    textbee_device_id: str | None = None
-    textbee_base_url: str = "https://api.textbee.dev/api/v1"
-    sms_default_country_code: str = "252"
-    sms_max_recipients: int = Field(default=25, gt=0, le=100)
-    twilio_account_sid: str | None = None
-    twilio_auth_token: SecretStr | None = None
-    twilio_from_number: str | None = None
-    max_batch_generation_quantity: int = Field(default=1000, gt=0, le=10000)
+    db_ssl: bool = True
 
-    model_config = SettingsConfigDict(
-        env_file=ENV_FILE,
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
+    model_config = SETTINGS_CONFIG
 
     @model_validator(mode="before")
     @classmethod
@@ -127,7 +103,7 @@ class Settings(BaseSettings):
         password = values["db_password"]
         if isinstance(password, SecretStr):
             password = password.get_secret_value()
-        ssl_setting = values.get("db_ssl", False)
+        ssl_setting = values.get("db_ssl", True)
         if isinstance(ssl_setting, str):
             ssl_setting = ssl_setting.strip().lower() in {"1", "true", "yes", "on"}
         values["database_url"] = URL.create(
@@ -141,12 +117,51 @@ class Settings(BaseSettings):
         ).render_as_string(hide_password=False)
         return values
 
-    @field_validator("database_url")
+    @field_validator("database_url", mode="before")
     @classmethod
     def require_postgresql(cls, value: str) -> str:
-        if not value.startswith("postgresql+psycopg://"):
-            raise ValueError("DATABASE_URL must use the postgresql+psycopg scheme")
-        return value
+        try:
+            url = make_url(value)
+        except (ArgumentError, TypeError) as error:
+            raise ValueError("DATABASE_URL must be a valid PostgreSQL connection URL") from error
+
+        if url.drivername in {"postgres", "postgresql"}:
+            url = url.set(drivername="postgresql+psycopg")
+        elif url.drivername != "postgresql+psycopg":
+            raise ValueError("DATABASE_URL must use PostgreSQL with the psycopg driver")
+
+        if "sslmode" not in url.query:
+            url = url.update_query_dict({"sslmode": "require"})
+        return url.render_as_string(hide_password=False)
+
+
+class Settings(DatabaseSettings):
+    jwt_secret_key: SecretStr = Field(min_length=32)
+    bootstrap_gov_admin_password: SecretStr | None = Field(default=None, repr=False)
+    bootstrap_gov_admin_role_name: str = "ADMIN_GOVERNMENT"
+    bootstrap_gov_admin_allow_super_admin: bool = False
+    app_environment: Literal["development", "test", "production"] = "production"
+    jwt_issuer: str = "hubiye-2"
+    jwt_audience: str = "hubiye-2-admin"
+    refresh_token_days: int = Field(default=7, gt=0, le=30)
+    access_token_minutes: int = Field(default=15, gt=0, le=60)
+    cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "https://hubiyepro.vercel.app"
+    )
+    public_verification_base_url: str = "http://localhost:5173"
+    media_storage_dir: Path = Path(__file__).resolve().parents[1] / "storage"
+    sms_provider: Literal["disabled", "mock", "twilio", "textbee"] = "disabled"
+    sms_enabled: bool = False
+    textbee_api_key: SecretStr | None = None
+    textbee_device_id: str | None = None
+    textbee_base_url: str = "https://api.textbee.dev/api/v1"
+    sms_default_country_code: str = "252"
+    sms_max_recipients: int = Field(default=25, gt=0, le=100)
+    twilio_account_sid: str | None = None
+    twilio_auth_token: SecretStr | None = None
+    twilio_from_number: str | None = None
+    max_batch_generation_quantity: int = Field(default=1000, gt=0, le=10000)
 
     @model_validator(mode="after")
     def validate_sms_provider(self) -> Settings:
@@ -186,3 +201,8 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+@lru_cache
+def get_database_settings() -> DatabaseSettings:
+    return DatabaseSettings()

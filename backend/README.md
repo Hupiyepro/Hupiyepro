@@ -81,6 +81,37 @@ active Government-scoped Super Admin role. On success it prints
 `https://hubiyepro.vercel.app/admin` with that username and the password you
 entered. The API issues the session using Render's configured JWT secret.
 
+### Development Government Staff samples
+
+`scripts/seed_government_users.py` prepares three synthetic accounts using the
+migrated roles `ADMIN_GOVERNMENT`, `Product Approval Officer`, and
+`Batch & Product Creator`. It does not create roles or locations. It refuses to
+run unless `APP_ENVIRONMENT=development`, the configured Neon hostname exactly
+matches the development endpoint supplied on the command line, and both
+`--apply` and `--allow-super-admin` are present. The administrator sample is a
+Super Admin; the ordinary staff creation API intentionally does not allow that
+role, so the script assigns it directly through SQLAlchemy only behind these
+development-only gates.
+
+The script skips an account if its username, email, or phone already exists,
+prompts for distinct strong passwords without echo, stores only application
+password hashes, and commits all new users or rolls the transaction back.
+Sample emails use the reserved `.invalid` domain. Before running it, verify the
+development endpoint hostname in Neon Console and configure the backend's
+`DATABASE_URL` and `APP_ENVIRONMENT=development` securely. This database-only
+script uses `DatabaseSettings` and does not require `JWT_SECRET_KEY`.
+From Git Bash, after approval:
+
+```bash
+cd /c/Users/dggem/OneDrive/Desktop/Hupiyepro-main/backend
+APP_ENVIRONMENT=development uv run python -m scripts.seed_government_users \
+  --expected-neon-host "REPLACE_WITH_CONFIRMED_DEV_ENDPOINT.neon.tech" \
+  --allow-super-admin --apply
+```
+
+Never use the production Neon endpoint with this command. The expected-host
+argument is an endpoint identifier, not a connection URL or credential.
+
 Backend environment variables:
 
 | Variable | Required / purpose | Configure in |

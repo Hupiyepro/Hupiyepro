@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import get_settings
 from app.database import SessionLocal
 from app.models import AuditLog, Role, User
-from app.security import hash_password, is_common_password
+from app.security import hash_password, validate_government_admin_password
 
 
 def create_admin(username: str) -> None:
@@ -16,10 +16,12 @@ def create_admin(username: str) -> None:
     if not 3 <= len(normalized_username) <= 64:
         raise SystemExit("Username must contain between 3 and 64 characters.")
 
-    password = getpass("New administrator password (12+ characters): ")
+    password = getpass("New administrator password (8+ characters and mixed character types): ")
     confirmation = getpass("Confirm password: ")
-    if len(password) < 12:
-        raise SystemExit("Password must contain at least 12 characters.")
+    try:
+        validate_government_admin_password(password)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
     if password != confirmation:
         raise SystemExit("Passwords do not match.")
 
@@ -56,8 +58,10 @@ def bootstrap_government_admin(
     allow_super_admin: bool = False,
 ) -> bool:
     username = "daahir"
-    if len(password) < 12 or is_common_password(password):
-        raise SystemExit("Bootstrap password must be at least 12 characters and not common.")
+    try:
+        validate_government_admin_password(password)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
 
     existing_user = db.scalar(
         select(User)

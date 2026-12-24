@@ -478,7 +478,7 @@ def test_registration_rejects_invalid_email_phone_and_weak_password(client) -> N
     )
     invalid_phone = client.post(
         "/api/v1/auth/customer/register",
-        json={**payload, "email": "other@example.org", "phone_number": "611199993"},
+        json={**payload, "email": "other@example.org", "phone_number": "61119993"},
     )
     short_password = client.post(
         "/api/v1/auth/customer/register",

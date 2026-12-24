@@ -16,7 +16,8 @@ from pydantic import (
     model_validator,
 )
 
-from app.security import is_common_password
+from app.phone_numbers import normalize_public_phone_number
+from app.security import is_common_password, validate_government_admin_password
 
 
 class LoginRequest(BaseModel):
@@ -47,12 +48,10 @@ class AdminPasswordChangeRequest(BaseModel):
         password = value.get_secret_value()
         if info.field_name == "current_password" and len(password) < 1:
             raise ValueError("Current password is required")
-        if info.field_name != "current_password" and len(password) < 12:
-            raise ValueError("New password must contain at least 12 characters")
-        if len(password) > 128:
+        if info.field_name == "current_password" and len(password) > 128:
             raise ValueError("Password cannot exceed 128 characters")
-        if info.field_name == "new_password" and is_common_password(password):
-            raise ValueError("Choose a password that is not common or easily guessed")
+        if info.field_name != "current_password":
+            validate_government_admin_password(password)
         return value
 
     @model_validator(mode="after")
@@ -219,8 +218,8 @@ class GovernmentStaffCreate(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     phone_number: str = Field(min_length=7, max_length=24)
     username: str = Field(min_length=3, max_length=64, pattern=r"^[a-z0-9._-]+$")
-    password: str = Field(min_length=12, max_length=256)
-    confirm_password: str = Field(min_length=12, max_length=256)
+    password: str = Field(max_length=128)
+    confirm_password: str = Field(max_length=128)
     role_id: UUID
     is_active: bool = True
 
@@ -231,6 +230,11 @@ class GovernmentStaffCreate(BaseModel):
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
             raise ValueError("Enter a valid email address")
         return normalized
+
+    @field_validator("password", "confirm_password")
+    @classmethod
+    def validate_admin_password(cls, value: str) -> str:
+        return validate_government_admin_password(value)
 
     @field_validator("phone_number")
     @classmethod
@@ -255,8 +259,8 @@ class GovernmentStaffUpdate(BaseModel):
     email: str | None = Field(default=None, min_length=3, max_length=254)
     phone_number: str | None = Field(default=None, min_length=7, max_length=24)
     username: str | None = Field(default=None, min_length=3, max_length=64, pattern=r"^[a-z0-9._-]+$")
-    password: str | None = Field(default=None, min_length=12, max_length=256)
-    confirm_password: str | None = Field(default=None, min_length=12, max_length=256)
+    password: str | None = Field(default=None, max_length=128)
+    confirm_password: str | None = Field(default=None, max_length=128)
     role_id: UUID | None = None
     is_active: bool | None = None
 
@@ -269,6 +273,13 @@ class GovernmentStaffUpdate(BaseModel):
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
             raise ValueError("Enter a valid email address")
         return normalized
+
+    @field_validator("password", "confirm_password")
+    @classmethod
+    def validate_admin_password(cls, value: str | None) -> str | None:
+        if value is not None:
+            return validate_government_admin_password(value)
+        return value
 
     @field_validator("phone_number")
     @classmethod
@@ -996,10 +1007,15 @@ class CustomerRegisterRequest(BaseModel):
     sms_notifications: bool = False
     preferred_language: Literal["en", "so"] = "en"
 
-    @field_validator("full_name", "phone_number", "email", mode="before")
+    @field_validator("full_name", "email", mode="before")
     @classmethod
     def strip_registration_text(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("phone_number", mode="before")
+    @classmethod
+    def normalize_registration_phone_number(cls, value: object) -> object:
+        return normalize_public_phone_number(value) if isinstance(value, str) else value
 
     @field_validator("password", "confirm_password")
     @classmethod
@@ -1031,10 +1047,15 @@ class CustomerLoginRequest(BaseModel):
     password: SecretStr
     remember_me: bool = False
 
-    @field_validator("identifier", "phone_number", mode="before")
+    @field_validator("identifier", mode="before")
     @classmethod
     def strip_login_identifier(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("phone_number", mode="before")
+    @classmethod
+    def normalize_login_phone_number(cls, value: object) -> object:
+        return normalize_public_phone_number(value) if isinstance(value, str) else value
 
     @field_validator("password")
     @classmethod

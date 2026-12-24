@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.models import SmsLog
+from app.phone_numbers import normalize_public_phone_number
 
 logger = logging.getLogger(__name__)
 E164_RE = re.compile(r"^\+[1-9]\d{7,14}$")
@@ -33,6 +34,12 @@ class SmsSendResult:
 
 
 def normalize_phone_number(value: str, settings: Settings) -> str:
+    if settings.sms_default_country_code == "252":
+        try:
+            return normalize_public_phone_number(value)
+        except ValueError as error:
+            raise SmsError(str(error)) from error
+
     raw = value.strip().replace(" ", "").replace("-", "").replace("(", "").replace(")", "")
     if raw.startswith("00"):
         raw = "+" + raw[2:]

@@ -1,6 +1,7 @@
 import hashlib
 import re
 import secrets
+import string
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -49,6 +50,34 @@ def is_common_password(password: str) -> bool:
         or (len(normalized) >= 8 and len(set(normalized)) == 1)
         or normalized in {"abcdefgh", "qwertyuiop", "987654321", "87654321"}
     )
+
+
+def admin_password_violations(password: str) -> tuple[str, ...]:
+    """Return policy failures for Government Admin passwords without exposing the value."""
+    violations = []
+    if len(password) < 8:
+        violations.append("at least 8 characters")
+    if not re.search(r"[A-Z]", password):
+        violations.append("one uppercase English letter (A-Z)")
+    if not re.search(r"[a-z]", password):
+        violations.append("one lowercase English letter (a-z)")
+    if not re.search(r"[0-9]", password):
+        violations.append("one digit (0-9)")
+    if not any(character in string.punctuation for character in password):
+        violations.append("one special symbol")
+    if len(password) > 128:
+        violations.append("no more than 128 characters")
+    if is_common_password(password):
+        violations.append("a password that is not common or easily guessed")
+    return tuple(violations)
+
+
+def validate_government_admin_password(password: str) -> str:
+    violations = admin_password_violations(password)
+    if violations:
+        requirements = "; ".join(violations)
+        raise ValueError(f"Password must meet these requirements: {requirements}.")
+    return password
 
 
 def hash_password(password: str) -> str:

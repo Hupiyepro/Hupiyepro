@@ -713,12 +713,17 @@ function PublicApp() {
     }
   }
 
-  async function handleLogin({ identifier, password, remember_me: rememberMe }) {
+  async function handleLogin({ identifier, phone_number: phoneNumber, password, remember_me: rememberMe }) {
     setError('')
     try {
       const { payload } = await customerRequest(
         '/auth/customer/login',
-        { method: 'POST', body: JSON.stringify({ identifier, password, remember_me: rememberMe }) },
+        {
+          method: 'POST',
+          body: JSON.stringify(phoneNumber
+            ? { phone_number: phoneNumber, password, remember_me: rememberMe }
+            : { identifier, password, remember_me: rememberMe }),
+        },
         null,
       )
       await finishCustomerSignIn(payload)

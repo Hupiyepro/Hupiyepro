@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { useNotifications } from './notification-context.js'
+import { ADMIN_PASSWORD_HELP, getAdminPasswordPolicyMessage } from './adminPasswordPolicy.js'
 
 function formatDate(value) {
   if (!value) return '—'
@@ -145,6 +146,15 @@ export default function UserManagement({
   async function createGovernmentStaff(event) {
     event.preventDefault()
     if (mutatingUser) return
+    const passwordPolicyError = getAdminPasswordPolicyMessage(staffForm.password)
+    if (passwordPolicyError) {
+      setError(passwordPolicyError)
+      return
+    }
+    if (staffForm.password !== staffForm.confirm_password) {
+      setError('Passwords do not match.')
+      return
+    }
     setMutatingUser(true)
     setError('')
     setNotice('')
@@ -184,6 +194,17 @@ export default function UserManagement({
   async function saveGovernmentStaff(event) {
     event.preventDefault()
     if (mutatingUser || !staffEdit) return
+    if (staffEdit.password) {
+      const passwordPolicyError = getAdminPasswordPolicyMessage(staffEdit.password)
+      if (passwordPolicyError) {
+        setError(passwordPolicyError)
+        return
+      }
+      if (staffEdit.password !== staffEdit.confirm_password) {
+        setError('Passwords do not match.')
+        return
+      }
+    }
     setMutatingUser(true)
     setError('')
     setNotice('')
@@ -577,8 +598,8 @@ export default function UserManagement({
                     ))}
                   </select>
                 </label>
-                <label><span>New password (optional)</span><input autoComplete="new-password" minLength="12" onChange={(event) => setStaffEdit({ ...staffEdit, password: event.target.value })} type="password" value={staffEdit?.password ?? ''} /></label>
-                {staffEdit?.password && <label><span>Confirm new password</span><input autoComplete="new-password" onChange={(event) => setStaffEdit({ ...staffEdit, confirm_password: event.target.value })} required type="password" value={staffEdit?.confirm_password ?? ''} /></label>}
+                <label><span>New password (optional)</span><input autoComplete="new-password" minLength="8" maxLength="128" onChange={(event) => setStaffEdit({ ...staffEdit, password: event.target.value })} type="password" value={staffEdit?.password ?? ''} /><small>{ADMIN_PASSWORD_HELP}</small></label>
+                {staffEdit?.password && <label><span>Confirm new password</span><input autoComplete="new-password" minLength="8" maxLength="128" onChange={(event) => setStaffEdit({ ...staffEdit, confirm_password: event.target.value })} required type="password" value={staffEdit?.confirm_password ?? ''} /></label>}
                 <label><span>Account status</span>
                   <select onChange={(event) => setStaffEdit({ ...staffEdit, is_active: event.target.value === 'true' })} value={String(staffEdit?.is_active ?? true)}>
                     <option value="true">Active</option>
@@ -615,8 +636,8 @@ export default function UserManagement({
                   ))}
                 </select>
               </label>
-              <label><span>Password</span><input autoComplete="new-password" minLength="12" onChange={(event) => setStaffForm({ ...staffForm, password: event.target.value })} required type="password" value={staffForm.password} /></label>
-              <label><span>Confirm password</span><input autoComplete="new-password" onChange={(event) => setStaffForm({ ...staffForm, confirm_password: event.target.value })} required type="password" value={staffForm.confirm_password} /></label>
+              <label><span>Password</span><input autoComplete="new-password" minLength="8" maxLength="128" onChange={(event) => setStaffForm({ ...staffForm, password: event.target.value })} required type="password" value={staffForm.password} /><small>{ADMIN_PASSWORD_HELP}</small></label>
+              <label><span>Confirm password</span><input autoComplete="new-password" minLength="8" maxLength="128" onChange={(event) => setStaffForm({ ...staffForm, confirm_password: event.target.value })} required type="password" value={staffForm.confirm_password} /></label>
               <label><span>Account status</span>
                 <select onChange={(event) => setStaffForm({ ...staffForm, is_active: event.target.value === 'true' })} value={String(staffForm.is_active)}>
                   <option value="true">Active</option>

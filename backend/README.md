@@ -35,8 +35,8 @@ Use the Neon connection URL without publishing or committing it. Standard
 TLS (`sslmode=require`) is added if the URL does not specify an SSL mode. Do not
 set `sslmode=disable` in production. Preserve the existing JWT key when adopting
 the blueprint so active sessions are not invalidated. Set
-`APP_ENVIRONMENT=production`, `CORS_ORIGINS=https://hubiyepro.vercel.app`, and
-`PUBLIC_VERIFICATION_BASE_URL=https://hubiyepro.vercel.app`.
+`APP_ENVIRONMENT=production`, `CORS_ORIGINS=https://hupiyepro.vercel.app`, and
+`PUBLIC_VERIFICATION_BASE_URL=https://hupiyepro.vercel.app`.
 
 For Vercel, use `frontend` as the project root, `npm run build` as the build
 command, and `dist` as the output directory. Set
@@ -78,7 +78,7 @@ The command prompts twice for a password without echoing it, hashes it using
 the existing password hasher, refuses duplicate usernames, and requires an
 active Government-scoped Super Admin role. On success it prints
 `Government administrator 'useradmin' created.` Sign in at
-`https://hubiyepro.vercel.app/admin` with that username and the password you
+`https://hupiyepro.vercel.app/admin` with that username and the password you
 entered. The API issues the session using Render's configured JWT secret.
 
 ### Development Government Staff samples

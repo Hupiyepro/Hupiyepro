@@ -12,13 +12,13 @@ def test_origin_normalization_and_multiple_origins() -> None:
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
         cors_origins=(
-            " https://hubiyepro.vercel.app/ , "
+            " https://hupiyepro.vercel.app/ , "
             "http://localhost:5173, https://example.com/"
         ),
     )
 
     assert settings.allowed_origins == [
-        "https://hubiyepro.vercel.app",
+        "https://hupiyepro.vercel.app",
         "http://localhost:5173",
         "https://example.com",
     ]

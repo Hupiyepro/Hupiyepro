@@ -39,13 +39,13 @@
 ## Delivery failure investigation (2026-12-10)
 
 - Runtime settings loaded successfully from `backend/.env`: development environment, Resend key present, sender `onboarding@resend.dev`, and 600-second OTP expiry. The secret value was not printed.
-- A live Resend API domain check authenticated successfully. The configured `hubiyepro.com` domain exists, but Resend reports status `not_started`; it is not yet eligible as a production sender.
+- A live Resend API domain check authenticated successfully. The configured `hupiyepro.com` domain exists, but Resend reports status `not_started`; it is not yet eligible as a production sender.
 - A live SDK send to Resend's documented `delivered@resend.dev` test mailbox was accepted. This proves the key, SDK request shape, HTML template, and inline logo attachment are valid, but does not prove delivery to an arbitrary customer inbox.
 - No code-side OTP defect was reproduced: the focused verification and customer API suite passed (**24 passed**), covering valid, invalid, expired, cooldown, attempt-limit, single-use, duplicate-account, and provider-failure behavior.
 
 ### External action still required
 
-Verify the DNS records for `hubiyepro.com` in Resend, then set `RESEND_FROM_EMAIL` to a verified address such as `HUBIYE PRO <no-reply@hubiyepro.com>`. For a real end-to-end check, provide an authorized test recipient mailbox (or use the Resend account owner's mailbox while using `onboarding@resend.dev`). Until one of those is supplied, claiming actual customer inbox delivery would be false.
+Verify the DNS records for `hupiyepro.com` in Resend, then set `RESEND_FROM_EMAIL` to a verified address such as `HUBIYE PRO <no-reply@hupiyepro.com>`. For a real end-to-end check, provide an authorized test recipient mailbox (or use the Resend account owner's mailbox while using `onboarding@resend.dev`). Until one of those is supplied, claiming actual customer inbox delivery would be false.
 
 ## Remaining configuration and testing notes
 

@@ -13,10 +13,13 @@ function resolveApiBaseUrl() {
   }
 
   if (configuredApiUrl.startsWith('/')) {
-    return `${window.location.origin}${configuredApiUrl}`.replace(/\/+$/, '')
+    const configuredPath = configuredApiUrl.replace(/\/+$/, '')
+    const apiPath = configuredPath || '/api/v1'
+    return `${window.location.origin}${apiPath}`
   }
 
   const apiUrl = new URL(configuredApiUrl)
+  if (apiUrl.pathname === '/') apiUrl.pathname = '/api/v1'
 
   if (!import.meta.env.DEV && isLoopbackHost(apiUrl.hostname)) {
     return `${window.location.origin}/api/v1`

@@ -7,18 +7,18 @@ services:
     preDeployCommand: uv run --no-sync alembic upgrade head
     startCommand: uv run --no-sync uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/v1/health/database
-    autoDeploy: false
+    autoDeploy: true
     envVars:
       - key: APP_ENVIRONMENT
         value: production
       - key: DATABASE_URL
-        sync: false
+        sync: true
       - key: JWT_SECRET_KEY
-        sync: false
+        sync: true
       - key: CORS_ORIGINS
-        value: https://hubiyepro.vercel.app
+        value: https://hupiyepro.vercel.app
       - key: PUBLIC_VERIFICATION_BASE_URL
-        value: https://hubiyepro.vercel.app
+        value: https://hupiyepro.vercel.app
       - key: SMS_PROVIDER
         value: disabled
       - key: SMS_ENABLED

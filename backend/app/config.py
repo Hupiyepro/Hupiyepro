@@ -147,7 +147,7 @@ class Settings(DatabaseSettings):
     access_token_minutes: int = Field(default=15, gt=0, le=60)
     cors_origins: str = (
         "http://localhost:5173,http://127.0.0.1:5173,"
-        "https://hubiyepro.vercel.app"
+        "https://hupiyepro.vercel.app"
     )
     public_verification_base_url: str = "http://localhost:5173"
     media_storage_dir: Path = Path(__file__).resolve().parents[1] / "storage"

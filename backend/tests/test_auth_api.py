@@ -109,13 +109,13 @@ def test_database_health_allows_configured_vercel_origin(client) -> None:
     response = client.options(
         "/api/v1/public/products",
         headers={
-            "Origin": "https://hubiyepro.vercel.app",
+            "Origin": "https://hupiyepro.vercel.app",
             "Access-Control-Request-Method": "GET",
         },
     )
 
     assert response.status_code == 200
-    assert response.headers["access-control-allow-origin"] == "https://hubiyepro.vercel.app"
+    assert response.headers["access-control-allow-origin"] == "https://hupiyepro.vercel.app"
     assert response.headers["access-control-allow-credentials"] == "true"
 
 

@@ -7,6 +7,7 @@ from PIL import Image
 from sqlalchemy import select
 
 from app.models import (
+    Importer,
     Product,
     ProductBatch,
     ProductPrice,
@@ -249,6 +250,12 @@ def test_batch_generation_rejects_invalid_quantity_missing_image_and_duplicate_n
         "/api/v1/admin/product-registration-batches/generation-limits",
         headers=headers,
     ).json()["max_quantity"] == 2
+    excessive_saved_quantity = client.patch(
+        f"/api/v1/admin/product-registration-batches/{batch_id}",
+        headers=headers,
+        json={"total_quantity": 3},
+    )
+    assert excessive_saved_quantity.status_code == 422
     over_configured_limit = client.post(
         f"/api/v1/admin/product-registration-batches/{batch_id}/generate",
         headers=headers,
@@ -282,6 +289,138 @@ def test_batch_generation_rejects_invalid_quantity_missing_image_and_duplicate_n
         },
     )
     assert missing_image.status_code == 422
+
+
+def test_master_sample_importer_quality_and_requested_quantity_are_persisted(
+    client, db_session, generation_sequences
+):
+    headers = create_admin(client, db_session)
+    category_id, manufacturer_id = create_catalog_records(client, headers)
+    importer_response = client.post(
+        "/api/v1/admin/products/importers",
+        headers=headers,
+        json={"name": f"Sample importer {uuid4().hex[:8]}", "country": "Somalia"},
+    )
+    assert importer_response.status_code == 201
+    importer_id = importer_response.json()["id"]
+    draft, sample_values = create_sample_batch(
+        client, headers, category_id, manufacturer_id
+    )
+    batch_id = draft.json()["id"]
+    batch_update = client.patch(
+        f"/api/v1/admin/product-registration-batches/{batch_id}",
+        headers=headers,
+        json={"total_quantity": 2},
+    )
+    assert batch_update.status_code == 200, batch_update.text
+    sample_update = client.patch(
+        f"/api/v1/admin/product-registration-batches/{batch_id}/sample",
+        headers=headers,
+        data={
+            "master_sample_json": json.dumps(
+                {
+                    **sample_values,
+                    "importer_id": importer_id,
+                    "product_quality": "high",
+                }
+            )
+        },
+    )
+    assert sample_update.status_code == 200, sample_update.text
+    sample_response = sample_update.json()["master_sample"]
+    assert sample_response["importer_id"] == importer_id
+    assert sample_response["importer_name"] == importer_response.json()["name"]
+    assert sample_response["product_quality"] == "high"
+    assert sample_update.json()["importer_name"] == importer_response.json()["name"]
+
+    mismatched_quantity = client.post(
+        f"/api/v1/admin/product-registration-batches/{batch_id}/generate",
+        headers=headers,
+        json={"quantity": 1},
+    )
+    assert mismatched_quantity.status_code == 422
+    generated = client.post(
+        f"/api/v1/admin/product-registration-batches/{batch_id}/generate",
+        headers=headers,
+        json={"quantity": 2},
+    )
+    assert generated.status_code == 200, generated.text
+    assert all(product["product_quality"] == "high" for product in generated.json()["products"])
+    assert {
+        product.importer_id
+        for product in db_session.scalars(
+            select(Product).where(
+                Product.registration_batch_id == UUID(batch_id)
+            )
+        )
+    } == {UUID(importer_id)}
+    assert all(
+        product.product_quality == "high"
+        for product in db_session.scalars(
+            select(Product).where(
+                Product.registration_batch_id == UUID(batch_id)
+            )
+        )
+    )
+
+    quantity_update = client.patch(
+        f"/api/v1/admin/product-registration-batches/{batch_id}",
+        headers=headers,
+        json={"total_quantity": 3},
+    )
+    assert quantity_update.status_code == 409
+
+
+def test_master_sample_rejects_invalid_or_inactive_importer(
+    client, db_session
+):
+    headers = create_admin(client, db_session)
+    category_id, manufacturer_id = create_catalog_records(client, headers)
+    draft, sample_values = create_sample_batch(
+        client, headers, category_id, manufacturer_id
+    )
+    invalid_importer = client.patch(
+        f"/api/v1/admin/product-registration-batches/{draft.json()['id']}/sample",
+        headers=headers,
+        data={
+            "master_sample_json": json.dumps(
+                {**sample_values, "importer_id": str(uuid4())}
+            )
+        },
+    )
+    assert invalid_importer.status_code == 422
+    invalid_quality = client.patch(
+        f"/api/v1/admin/product-registration-batches/{draft.json()['id']}/sample",
+        headers=headers,
+        data={
+            "master_sample_json": json.dumps(
+                {**sample_values, "product_quality": "unlisted"}
+            )
+        },
+    )
+    assert invalid_quality.status_code == 422
+
+    importer_response = client.post(
+        "/api/v1/admin/products/importers",
+        headers=headers,
+        json={"name": f"Inactive sample importer {uuid4().hex[:8]}"},
+    )
+    assert importer_response.status_code == 201
+    importer_id = importer_response.json()["id"]
+    importer = db_session.get(Importer, UUID(importer_id))
+    assert importer is not None
+    importer.is_active = False
+    db_session.commit()
+    inactive_importer = client.patch(
+        f"/api/v1/admin/product-registration-batches/{draft.json()['id']}/sample",
+        headers=headers,
+        data={
+            "master_sample_json": json.dumps(
+                {**sample_values, "importer_id": importer_id}
+            )
+        },
+    )
+    assert inactive_importer.status_code == 422
 
 
 def test_batch_generation_rolls_back_all_products_on_qr_failure(

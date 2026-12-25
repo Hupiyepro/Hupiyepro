@@ -31,6 +31,7 @@
 .bp-card .pm-card-heading { margin-bottom: 16px; }
 .bp-card .pm-card-heading h2 { margin: 0; font-size: 16px; }
 .bp-card .pm-card-heading p { margin: 5px 0 0; color: #738178; font-size: 11px; }
+.bp-subheading { margin: 18px 0 10px; color: #244b31; font-size: 12px; font-weight: 800; }
 
 .bp-count-badge {
   display: inline-flex;
@@ -248,6 +249,7 @@
 
 .dashboard-dark .bp-shell { color: #eef6ee; }
 .dashboard-dark .bp-page-header h1,.dashboard-dark .bp-card .pm-card-heading h2,.dashboard-dark .bp-entry-title h3,.dashboard-dark .bp-empty strong { color: #f0f7f0; }
+.dashboard-dark .bp-subheading { color: #d7ebdb; }
 .dashboard-dark .bp-page-header p,.dashboard-dark .bp-card .pm-card-heading p { color: #aab9ad; }
 .dashboard-dark .bp-field { color: #d3e2d5; }
 .dashboard-dark .bp-field input,.dashboard-dark .bp-field select,.dashboard-dark .bp-field textarea,.dashboard-dark .bp-search,.dashboard-dark .bp-filter-grid select,.dashboard-dark .bp-filter-date,.dashboard-dark .bp-row-actions button,.dashboard-dark .bp-icon-button { border-color: #365741; background: #0c2114; color: #edf5ee; }

@@ -667,11 +667,12 @@ class RegistrationBatchInput(BaseModel):
 
     batch_number: str = Field(min_length=1, max_length=100)
     name: str | None = Field(default=None, max_length=180)
-    importer_name: str = Field(min_length=1, max_length=180)
+    importer_name: str | None = Field(default=None, min_length=1, max_length=180)
     submitted_by_user_id: UUID | None = None
     category_id: UUID
     manufacturer_id: UUID
     registration_date: date
+    total_quantity: int | None = Field(default=None, gt=0)
     notes: str | None = Field(default=None, max_length=10000)
 
 
@@ -685,6 +686,8 @@ class RegistrationBatchMasterSampleInput(BaseModel):
     manufacturing_date: date | None = None
     expiry_date: date | None = None
     quality_information: str | None = Field(default=None, max_length=10000)
+    product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
+    importer_id: UUID | None = None
     max_allowed_selling_price: Decimal | None = Field(
         default=None, gt=0, max_digits=12, decimal_places=2
     )
@@ -790,6 +793,7 @@ class RegistrationBatchUpdate(BaseModel):
     manufacturer_id: UUID | None = None
     registration_date: date | None = None
     notes: str | None = Field(default=None, max_length=10000)
+    total_quantity: int | None = Field(default=None, ge=0)
     status: Literal[
         "DRAFT",
         "PENDING_REVIEW",
@@ -825,6 +829,7 @@ class RegistrationBatchProductResponse(BaseModel):
     expiry_date: date | None
     quality_status: str | None
     quality_information: str | None
+    product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
     max_allowed_selling_price: Decimal | None
     currency: str | None
     allowed_restrictions: str | None
@@ -892,6 +897,9 @@ class RegistrationBatchMasterSampleResponse(BaseModel):
     manufacturing_date: date | None
     expiry_date: date | None
     quality_information: str | None
+    product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
+    importer_id: UUID | None = None
+    importer_name: str | None = None
     max_allowed_selling_price: Decimal | None
     currency: str
     allowed_restrictions: str | None

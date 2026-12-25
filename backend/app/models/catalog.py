@@ -160,6 +160,11 @@ class RegistrationBatchSample(Base):
             "OR expiry_date >= manufacturing_date",
             name="ck_registration_batch_samples_valid_dates",
         ),
+        CheckConstraint(
+            "product_quality IS NULL OR product_quality IN "
+            "('premium', 'high', 'standard', 'low', 'poor')",
+            name="ck_registration_batch_samples_product_quality",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -177,6 +182,10 @@ class RegistrationBatchSample(Base):
     manufacturing_date: Mapped[date | None] = mapped_column(Date)
     expiry_date: Mapped[date | None] = mapped_column(Date)
     quality_information: Mapped[str | None] = mapped_column(Text)
+    product_quality: Mapped[str | None] = mapped_column(String(16))
+    importer_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("importers.id", ondelete="RESTRICT"), index=True
+    )
     max_allowed_selling_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     currency: Mapped[str] = mapped_column(String(3), default="SOS", nullable=False)
     allowed_restrictions: Mapped[str | None] = mapped_column(Text)
@@ -190,6 +199,7 @@ class RegistrationBatchSample(Base):
     registration_batch: Mapped[RegistrationBatch] = relationship(
         back_populates="master_sample"
     )
+    importer: Mapped[Importer | None] = relationship()
     products: Mapped[list[Product]] = relationship(back_populates="source_sample")
 
 

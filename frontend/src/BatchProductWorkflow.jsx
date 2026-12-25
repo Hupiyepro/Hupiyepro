@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { useNotifications } from './notification-context.js'
+import { productQualityLabels, productQualityOptions } from './productQuality.js'
 import './BatchProductWorkflow.css'
 
 const endpoint = '/admin/product-registration-batches'
@@ -306,25 +307,28 @@ function BatchMasterRegistration({
   initialBatchId,
   categories,
   manufacturers,
+  importers,
 }) {
   const notifications = useNotifications()
   const [batch, setBatch] = useState({
     batch_number: '',
     name: '',
-    importer_name: '',
     submitted_by_user_id: '',
     category_id: '',
     manufacturer_id: '',
     registration_date: localDate(),
+    total_quantity: '1',
     notes: '',
   })
   const [sample, setSample] = useState({
     name: '',
     brand: '',
     country_of_origin: '',
+    importer_id: '',
     description: '',
     manufacturing_date: '',
     expiry_date: '',
+    product_quality: '',
     quality_information: '',
     max_allowed_selling_price: '',
     currency: 'SOS',
@@ -334,7 +338,6 @@ function BatchMasterRegistration({
   const [imageFile, setImageFile] = useState(null)
   const [savedBatch, setSavedBatch] = useState(null)
   const [savedImageUrl, setSavedImageUrl] = useState('')
-  const [quantity, setQuantity] = useState('1')
   const [maxQuantity, setMaxQuantity] = useState(1000)
   const [sampleSaved, setSampleSaved] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -374,20 +377,22 @@ function BatchMasterRegistration({
         setBatch({
           batch_number: saved.batch_number,
           name: saved.name || '',
-          importer_name: saved.importer_name || '',
           submitted_by_user_id: saved.submitted_by_user_id || '',
           category_id: saved.category.id,
           manufacturer_id: saved.manufacturer.id,
           registration_date: saved.registration_date,
+          total_quantity: String(saved.total_quantity || ''),
           notes: saved.notes || '',
         })
         setSample({
           name: saved.master_sample.name,
           brand: saved.master_sample.brand,
           country_of_origin: saved.master_sample.country_of_origin,
+          importer_id: saved.master_sample.importer_id || '',
           description: saved.master_sample.description || '',
           manufacturing_date: saved.master_sample.manufacturing_date || '',
           expiry_date: saved.master_sample.expiry_date || '',
+          product_quality: saved.master_sample.product_quality || '',
           quality_information: saved.master_sample.quality_information || '',
           max_allowed_selling_price: saved.master_sample.max_allowed_selling_price || '',
           currency: saved.master_sample.currency,
@@ -429,15 +434,20 @@ function BatchMasterRegistration({
     setSampleSaved(false)
   }
 
+  function updateBatch(field, value) {
+    setBatch((current) => ({ ...current, [field]: value }))
+    setSampleSaved(false)
+  }
+
   function batchPayload() {
     return {
       batch_number: batch.batch_number.trim(),
       name: batch.name.trim() || null,
-      importer_name: batch.importer_name.trim(),
       submitted_by_user_id: batch.submitted_by_user_id || null,
       category_id: batch.category_id,
       manufacturer_id: batch.manufacturer_id,
       registration_date: batch.registration_date,
+      total_quantity: Number(batch.total_quantity),
       notes: batch.notes.trim() || null,
     }
   }
@@ -448,9 +458,11 @@ function BatchMasterRegistration({
       name: sample.name.trim(),
       brand: sample.brand.trim(),
       country_of_origin: sample.country_of_origin.trim(),
+      importer_id: sample.importer_id || null,
       description: sample.description.trim() || null,
       manufacturing_date: sample.manufacturing_date || null,
       expiry_date: sample.expiry_date || null,
+      product_quality: sample.product_quality || null,
       quality_information: sample.quality_information.trim() || null,
       max_allowed_selling_price: sample.max_allowed_selling_price || null,
       currency: sample.currency.trim().toUpperCase() || 'SOS',
@@ -463,8 +475,17 @@ function BatchMasterRegistration({
     event.preventDefault()
     if (busy) return
     setError('')
+    const requestedQuantity = Number(batch.total_quantity)
+    if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1 || requestedQuantity > maxQuantity) {
+      setError(`Enter a whole-number quantity between 1 and ${maxQuantity.toLocaleString()}.`)
+      return
+    }
     if (!savedBatch && !(imageFile instanceof File)) {
       setError('Upload a product image for the master sample.')
+      return
+    }
+    if (!sample.importer_id) {
+      setError('Select an active importer for the master sample.')
       return
     }
     const body = new FormData()
@@ -473,6 +494,26 @@ function BatchMasterRegistration({
     if (!savedBatch) body.append('batch_json', JSON.stringify(batchPayload()))
     setBusy(true)
     try {
+      if (savedBatch) {
+        const batchUpdate = await apiRequest(
+          `${endpoint}/${savedBatch.id}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              total_quantity: requestedQuantity,
+              name: batch.name.trim() || null,
+              submitted_by_user_id: batch.submitted_by_user_id || savedBatch.submitted_by_user_id,
+              category_id: batch.category_id,
+              manufacturer_id: batch.manufacturer_id,
+              registration_date: batch.registration_date,
+              notes: batch.notes.trim() || null,
+            }),
+          },
+          session,
+          setSession,
+        )
+        setSavedBatch(batchUpdate.payload)
+      }
       const result = savedBatch
         ? await apiRequest(`${endpoint}/${savedBatch.id}/sample`, { method: 'PATCH', body }, session, setSession)
         : await apiRequest(`${endpoint}/sample`, { method: 'POST', body }, session, setSession)
@@ -481,7 +522,7 @@ function BatchMasterRegistration({
       setImageFile(null)
       notifications.success(
         savedBatch ? 'Master sample updated' : 'Batch and master sample saved',
-        `${result.payload.batch_number} is saved as a draft. Review the sample, then choose a generation quantity.`,
+        `${result.payload.batch_number} is saved as a draft with ${requestedQuantity} products requested.`,
       )
     } catch (requestError) {
       setError(requestError.message)
@@ -491,10 +532,9 @@ function BatchMasterRegistration({
     }
   }
 
-  async function generateProducts(event) {
-    event.preventDefault()
+  async function generateProducts() {
     if (!savedBatch || !sampleSaved || busy) return
-    const requestedQuantity = Number(quantity)
+    const requestedQuantity = Number(batch.total_quantity)
     if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1 || requestedQuantity > maxQuantity) {
       setError(`Enter a whole-number quantity between 1 and ${maxQuantity.toLocaleString()}.`)
       return
@@ -541,67 +581,73 @@ function BatchMasterRegistration({
         <section className="pm-card bp-card">
           <div className="pm-card-heading">
             <span className="pm-card-icon"><ClipboardList size={18} /></span>
-            <div><h2>Batch information</h2><p>Batch ID is generated by the database when you save the sample.</p></div>
+            <div><h2>Batch Management</h2><p>Batch ID is assigned by the database; requested quantity is saved with the draft.</p></div>
             {savedBatch && <span className="bp-status bp-status-draft">{savedBatch.status.replaceAll('_', ' ')}</span>}
           </div>
           <div className="bp-form-grid bp-batch-grid">
-            <Field label="Batch number *"><input disabled={Boolean(savedBatch)} maxLength={100} onChange={(event) => setBatch((current) => ({ ...current, batch_number: event.target.value }))} required value={batch.batch_number} /></Field>
-            <Field label="Batch name"><input disabled={Boolean(savedBatch)} maxLength={180} onChange={(event) => setBatch((current) => ({ ...current, name: event.target.value }))} value={batch.name} /></Field>
-            <Field label="Importer Name *"><input disabled={Boolean(savedBatch)} maxLength={180} onChange={(event) => setBatch((current) => ({ ...current, importer_name: event.target.value }))} required value={batch.importer_name} /></Field>
-            <Field label="Submitted By"><SubmitterPicker apiRequest={apiRequest} disabled={Boolean(savedBatch)} initialName={savedBatch?.submitted_by_name || ''} onChange={(value) => setBatch((current) => ({ ...current, submitted_by_user_id: value }))} session={session} setSession={setSession} value={batch.submitted_by_user_id} /></Field>
-            <Field label="Manufacturer *"><select disabled={Boolean(savedBatch)} onChange={(event) => setBatch((current) => ({ ...current, manufacturer_id: event.target.value }))} required value={batch.manufacturer_id}><option value="">Select manufacturer</option>{manufacturers.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-            <Field label="Product category *"><select disabled={Boolean(savedBatch)} onChange={(event) => setBatch((current) => ({ ...current, category_id: event.target.value }))} required value={batch.category_id}><option value="">Select category</option>{categories.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-            <Field label="Registration date *"><input disabled={Boolean(savedBatch)} onChange={(event) => setBatch((current) => ({ ...current, registration_date: event.target.value }))} required type="date" value={batch.registration_date} /></Field>
-            <Field label="Total quantity"><input disabled type="number" value={savedBatch?.total_quantity || 0} /></Field>
-            <Field label="Description / notes" wide><textarea disabled={Boolean(savedBatch)} maxLength={10000} onChange={(event) => setBatch((current) => ({ ...current, notes: event.target.value }))} rows={2} value={batch.notes} /></Field>
+            <Field label="Batch number *"><input disabled={Boolean(savedBatch)} maxLength={100} onChange={(event) => updateBatch('batch_number', event.target.value)} required value={batch.batch_number} /></Field>
+            <Field label="Batch name"><input disabled={generated} maxLength={180} onChange={(event) => updateBatch('name', event.target.value)} value={batch.name} /></Field>
+            <Field label="Submitted By"><SubmitterPicker apiRequest={apiRequest} disabled={generated} initialName={savedBatch?.submitted_by_name || ''} onChange={(value) => updateBatch('submitted_by_user_id', value)} session={session} setSession={setSession} value={batch.submitted_by_user_id} /></Field>
+            <Field label="Registration date *"><input disabled={generated} onChange={(event) => updateBatch('registration_date', event.target.value)} required type="date" value={batch.registration_date} /></Field>
+            <Field label="Total quantity *"><input disabled={generated} max={maxQuantity} min="1" onChange={(event) => updateBatch('total_quantity', event.target.value)} required type="number" value={batch.total_quantity} /><small>Configured maximum: {maxQuantity.toLocaleString()} products.</small></Field>
+            <Field label="Description / notes" wide><textarea disabled={generated} maxLength={10000} onChange={(event) => updateBatch('notes', event.target.value)} rows={2} value={batch.notes} /></Field>
           </div>
         </section>
 
         <section className="pm-card bp-card">
-          <div className="pm-card-heading"><span className="pm-card-icon"><Package size={18} /></span><div><h2>Master product sample</h2><p>Generated products inherit these values and retain individual product, serial and QR identities.</p></div></div>
+          <div className="pm-card-heading"><span className="pm-card-icon"><Package size={18} /></span><div><h2>Products Sample Generator</h2><p>Choose the product catalog references and values inherited by each generated product.</p></div></div>
+          <h3 className="bp-subheading">Product details</h3>
           <div className="bp-form-grid">
             <Field label="Product name *"><input disabled={generated} maxLength={180} onChange={(event) => updateSample('name', event.target.value)} required value={sample.name} /></Field>
             <Field label="Brand *"><input disabled={generated} maxLength={120} onChange={(event) => updateSample('brand', event.target.value)} required value={sample.brand} /></Field>
-            <Field label="Country of origin *"><input disabled={generated} maxLength={120} minLength={2} onChange={(event) => updateSample('country_of_origin', event.target.value)} required value={sample.country_of_origin} /></Field>
-            <Field label="Manufacturing date"><input disabled={generated} onChange={(event) => updateSample('manufacturing_date', event.target.value)} type="date" value={sample.manufacturing_date} /></Field>
-            <Field label="Expiry date"><input disabled={generated} min={sample.manufacturing_date || undefined} onChange={(event) => updateSample('expiry_date', event.target.value)} type="date" value={sample.expiry_date} /></Field>
-            <Field label="Maximum selling price"><input disabled={generated} min="0.01" onChange={(event) => updateSample('max_allowed_selling_price', event.target.value)} step="0.01" type="number" value={sample.max_allowed_selling_price} /></Field>
-            <Field label="Currency"><input disabled={generated} maxLength={3} minLength={3} onChange={(event) => updateSample('currency', event.target.value.toUpperCase())} value={sample.currency} /></Field>
-            <Field label="Quality information"><input disabled={generated} maxLength={10000} onChange={(event) => updateSample('quality_information', event.target.value)} value={sample.quality_information} /></Field>
-            <Field label="Allowed users / restrictions"><input disabled={generated} maxLength={10000} onChange={(event) => updateSample('allowed_restrictions', event.target.value)} value={sample.allowed_restrictions} /></Field>
-            <Field label="References"><input disabled={generated} maxLength={10000} onChange={(event) => updateSample('product_references', event.target.value)} value={sample.product_references} /></Field>
+            <Field label="Product category *"><select disabled={generated} onChange={(event) => updateBatch('category_id', event.target.value)} required value={batch.category_id}><option value="">Select category</option>{categories.filter((item) => item.is_active || item.id === batch.category_id).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_active ? '' : ' (Inactive)'}</option>)}</select></Field>
+            <Field label="Product quality"><select disabled={generated} onChange={(event) => updateSample('product_quality', event.target.value)} value={sample.product_quality}><option value="">Select quality</option>{productQualityOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field>
             <Field label="Product image *" wide>
               <input accept="image/jpeg,image/png,image/webp" disabled={generated} onChange={(event) => { setImageFile(event.target.files?.[0] ?? null); setSampleSaved(false) }} required={!savedBatch} type="file" />
               <small>Required. JPEG, PNG or WebP; maximum 5 MB.</small>
             </Field>
-            <Field label="Product description" wide><textarea disabled={generated} maxLength={10000} onChange={(event) => updateSample('description', event.target.value)} rows={3} value={sample.description} /></Field>
           </div>
-          {imagePreview && <img alt={`Master sample preview: ${sample.name || 'product'}`} className="bp-image-preview" src={imagePreview} />}
+          <h3 className="bp-subheading">Source & supply</h3>
+          <div className="bp-form-grid">
+            <Field label="Manufacturer *"><select disabled={generated} onChange={(event) => updateBatch('manufacturer_id', event.target.value)} required value={batch.manufacturer_id}><option value="">Select manufacturer</option>{manufacturers.filter((item) => item.is_active || item.id === batch.manufacturer_id).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_active ? '' : ' (Inactive)'}</option>)}</select></Field>
+            <Field label="Importer *"><select disabled={generated} onChange={(event) => updateSample('importer_id', event.target.value)} required value={sample.importer_id}><option value="">Select importer</option>{importers.filter((item) => item.is_active || item.id === sample.importer_id).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_active ? '' : ' (Inactive)'}</option>)}</select></Field>
+            <Field label="Country of origin *"><input disabled={generated} maxLength={120} minLength={2} onChange={(event) => updateSample('country_of_origin', event.target.value)} required value={sample.country_of_origin} /></Field>
+          </div>
+          <h3 className="bp-subheading">Extra information</h3>
+          <div className="bp-form-grid">
+            <Field label="Product description" wide><textarea disabled={generated} maxLength={10000} onChange={(event) => updateSample('description', event.target.value)} rows={3} value={sample.description} /></Field>
+            <Field label="Manufacturing date"><input disabled={generated} onChange={(event) => updateSample('manufacturing_date', event.target.value)} type="date" value={sample.manufacturing_date} /></Field>
+            <Field label="Expiry date"><input disabled={generated} min={sample.manufacturing_date || undefined} onChange={(event) => updateSample('expiry_date', event.target.value)} type="date" value={sample.expiry_date} /></Field>
+            <Field label="Maximum selling price"><input disabled={generated} min="0.01" onChange={(event) => updateSample('max_allowed_selling_price', event.target.value)} step="0.01" type="number" value={sample.max_allowed_selling_price} /></Field>
+            <Field label="Currency (3-letter code)"><input disabled={generated} maxLength={3} minLength={3} onChange={(event) => updateSample('currency', event.target.value.toUpperCase())} value={sample.currency} /></Field>
+            <Field label="Quality information"><input disabled={generated} maxLength={10000} onChange={(event) => updateSample('quality_information', event.target.value)} value={sample.quality_information} /></Field>
+            <Field label="Allowed users / restrictions"><input disabled={generated} maxLength={10000} onChange={(event) => updateSample('allowed_restrictions', event.target.value)} value={sample.allowed_restrictions} /></Field>
+            <Field label="References"><input disabled={generated} maxLength={10000} onChange={(event) => updateSample('product_references', event.target.value)} value={sample.product_references} /></Field>
+          </div>
+        </section>
 
+        <section className="pm-card bp-card">
+          <div className="pm-card-heading"><span className="pm-card-icon"><QrCode size={18} /></span><div><h2>Preview & Generate Products</h2><p>Review saved sample values before creating the requested product records.</p></div></div>
+          {imagePreview && <img alt={`Master sample preview: ${sample.name || 'product'}`} className="bp-image-preview" src={imagePreview} />}
           <div className="bp-sample-preview">
             <div><small>PRODUCT PREVIEW</small><h3>{sample.name || 'Product name'}</h3><span>{sample.brand || 'Brand'} · {batch.batch_number || 'Batch number'}</span><p>{sample.description || 'Product description preview'}</p></div>
-            <dl><div><dt>Manufacturer</dt><dd>{manufacturers.find((item) => item.id === batch.manufacturer_id)?.name || 'Not selected'}</dd></div><div><dt>Category</dt><dd>{categories.find((item) => item.id === batch.category_id)?.name || 'Not selected'}</dd></div><div><dt>Country</dt><dd>{sample.country_of_origin || 'Not set'}</dd></div><div><dt>Maximum price</dt><dd>{sample.max_allowed_selling_price ? `${sample.currency} ${sample.max_allowed_selling_price}` : 'Not set'}</dd></div><div><dt>Manufactured</dt><dd>{formatDate(sample.manufacturing_date)}</dd></div><div><dt>Expires</dt><dd>{formatDate(sample.expiry_date)}</dd></div><div><dt>Quality</dt><dd>{sample.quality_information || 'Not set'}</dd></div><div><dt>Restrictions</dt><dd>{sample.allowed_restrictions || 'None specified'}</dd></div><div><dt>References</dt><dd>{sample.product_references || 'None specified'}</dd></div></dl>
+            <dl><div><dt>Manufacturer</dt><dd>{manufacturers.find((item) => item.id === batch.manufacturer_id)?.name || 'Not selected'}</dd></div><div><dt>Category</dt><dd>{categories.find((item) => item.id === batch.category_id)?.name || 'Not selected'}</dd></div><div><dt>Importer</dt><dd>{importers.find((item) => item.id === sample.importer_id)?.name || 'Not selected'}</dd></div><div><dt>Country</dt><dd>{sample.country_of_origin || 'Not set'}</dd></div><div><dt>Product quality</dt><dd>{productQualityLabels[sample.product_quality] || 'Not specified'}</dd></div><div><dt>Maximum price</dt><dd>{sample.max_allowed_selling_price ? `${sample.currency} ${sample.max_allowed_selling_price}` : 'Not set'}</dd></div><div><dt>Manufactured</dt><dd>{formatDate(sample.manufacturing_date)}</dd></div><div><dt>Expires</dt><dd>{formatDate(sample.expiry_date)}</dd></div><div><dt>Quality information</dt><dd>{sample.quality_information || 'Not set'}</dd></div><div><dt>Restrictions</dt><dd>{sample.allowed_restrictions || 'None specified'}</dd></div><div><dt>References</dt><dd>{sample.product_references || 'None specified'}</dd></div></dl>
           </div>
           {!generated && (
             <div className="bp-submit-row">
-              <span><ShieldCheck size={16} /> Master sample edits are allowed until product generation begins.</span>
-              <button className="pm-button pm-button-primary" disabled={busy || categories.length === 0 || manufacturers.length === 0} type="submit"><Check size={16} /> {busy ? 'Saving sample…' : savedBatch ? sampleSaved ? 'Master sample saved' : 'Save sample changes' : 'Save master sample'}</button>
+              <span><ShieldCheck size={16} /> {savedBatch ? `${savedBatch.total_quantity} products requested. Sample and batch details remain editable until generation.` : 'Save the sample and batch details before generation.'}</span>
+              <button className="pm-button pm-button-secondary" disabled={busy || categories.length === 0 || manufacturers.length === 0 || importers.length === 0} type="submit"><Check size={16} /> {busy ? 'Saving sample…' : savedBatch ? sampleSaved ? 'Sample saved' : 'Save sample and batch changes' : 'Save batch and sample'}</button>
             </div>
           )}
+          {savedBatch && !generated && (
+            <div className="bp-generation-control">
+              <div className="bp-generation-estimate"><strong>{Number(batch.total_quantity) || 0}</strong><span>independent product records will inherit the saved master sample.</span></div>
+              <button className="pm-button pm-button-primary" disabled={busy || !sampleSaved} onClick={generateProducts} type="button"><Package size={16} /> {busy ? 'Generating products…' : `Generate ${Number(batch.total_quantity) || 0} products`}</button>
+            </div>
+          )}
+          {savedBatch && !sampleSaved && !generated && <p className="bp-existing-hint">Save sample and batch changes before generating products.</p>}
         </section>
       </form>
-
-      {savedBatch && !generated && (
-        <form className="pm-card bp-card bp-generation-card" onSubmit={generateProducts}>
-          <div className="pm-card-heading"><span className="pm-card-icon"><QrCode size={18} /></span><div><h2>Generate product records</h2><p>Each product receives its own product ID, HP product code, HP serial, and verification QR.</p></div></div>
-          <div className="bp-generation-control">
-            <Field label="Quantity to generate *"><input max={maxQuantity} min="1" onChange={(event) => setQuantity(event.target.value)} required type="number" value={quantity} /><small>Configured maximum: {maxQuantity.toLocaleString()} products.</small></Field>
-            <div className="bp-generation-estimate"><strong>{Number(quantity) || 0}</strong><span>independent product records will inherit the saved master sample.</span></div>
-            <button className="pm-button pm-button-primary" disabled={busy || !sampleSaved} type="submit"><Package size={16} /> {busy ? 'Generating products…' : `Generate ${Number(quantity) || 0} products`}</button>
-          </div>
-          {!sampleSaved && <p className="bp-existing-hint">Save sample changes before generating products.</p>}
-        </form>
-      )}
 
       {generated && (
         <section className="bp-success-card" role="status">
@@ -627,6 +673,7 @@ export default function BatchProductWorkflow({
   const notifications = useNotifications()
   const [categories, setCategories] = useState([])
   const [manufacturers, setManufacturers] = useState([])
+  const [importers, setImporters] = useState([])
   const [candidates, setCandidates] = useState([])
   const [batches, setBatches] = useState([])
   const [batchDetail, setBatchDetail] = useState(null)
@@ -681,13 +728,15 @@ export default function BatchProductWorkflow({
       if (!['batchRegistration', 'batchManagement', 'batchApproval', 'batchQrPrinting'].includes(page)) return
       setLoading(true)
       try {
-        const [categoryResult, manufacturerResult] = await Promise.all([
+        const [categoryResult, manufacturerResult, importerResult] = await Promise.all([
           apiRequest('/admin/products/categories?include_inactive=true', {}, session, setSession),
           apiRequest('/admin/products/manufacturers?include_inactive=true', {}, session, setSession),
+          apiRequest('/admin/products/importers?include_inactive=true', {}, session, setSession),
         ])
         if (active) {
           setCategories(categoryResult.payload)
           setManufacturers(manufacturerResult.payload)
+          setImporters(importerResult.payload)
         }
       } catch (requestError) {
         if (active) setError(requestError.message)
@@ -1175,6 +1224,7 @@ export default function BatchProductWorkflow({
       <BatchMasterRegistration
         apiRequest={apiRequest}
         categories={categories}
+        importers={importers}
         initialBatchId={initialBatchId}
         manufacturers={manufacturers}
         onPageChange={onPageChange}

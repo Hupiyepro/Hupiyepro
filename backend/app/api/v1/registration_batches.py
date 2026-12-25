@@ -28,6 +28,7 @@ from app.api.v1.auth import require_government_admin
 from app.api.v1.products import (
     APPROVAL_TRANSITIONS,
     get_active_category,
+    get_importer,
     get_manufacturer,
     next_product_sequence_value,
     set_product_qr_status,
@@ -37,6 +38,7 @@ from app.config import Settings, get_settings
 from app.database import get_db
 from app.models import (
     AuditLog,
+    Importer,
     Manufacturer,
     Product,
     ProductApprovalHistory,
@@ -244,6 +246,7 @@ def _product_response(
         expiry_date=inventory_batch.expiry_date if inventory_batch else None,
         quality_status=inventory_batch.quality_status if inventory_batch else None,
         quality_information=product.quality_information,
+        product_quality=product.product_quality,
         max_allowed_selling_price=price.official_mrp if price else None,
         currency=price.currency if price else None,
         allowed_restrictions=product.allowed_restrictions,
@@ -405,6 +408,11 @@ def _batch_detail_response(
         if isinstance(product_id, str)
     }
     sample = batch.master_sample
+    sample_importer = (
+        db.get(Importer, sample.importer_id)
+        if sample and sample.importer_id
+        else None
+    )
     return RegistrationBatchDetail(
         **_batch_response(batch, counts).model_dump(),
         master_sample=(
@@ -418,6 +426,9 @@ def _batch_detail_response(
                 manufacturing_date=sample.manufacturing_date,
                 expiry_date=sample.expiry_date,
                 quality_information=sample.quality_information,
+                product_quality=sample.product_quality,
+                importer_id=sample.importer_id,
+                importer_name=sample_importer.name if sample_importer else None,
                 max_allowed_selling_price=sample.max_allowed_selling_price,
                 currency=sample.currency,
                 allowed_restrictions=sample.allowed_restrictions,
@@ -717,8 +728,22 @@ async def create_registration_batch_sample(
 ) -> RegistrationBatchDetail:
     batch_input, sample_input = _parse_sample_input(batch_json, master_sample_json)
     batch_number = batch_input.batch_number.strip().upper()
+    if (
+        batch_input.total_quantity is not None
+        and batch_input.total_quantity > settings.max_batch_generation_quantity
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Quantity exceeds the configured batch generation limit of "
+                f"{settings.max_batch_generation_quantity}"
+            ),
+        )
     get_active_category(db, batch_input.category_id)
     get_manufacturer(db, batch_input.manufacturer_id)
+    sample_importer = get_importer(db, sample_input.importer_id)
+    if sample_importer is None and not batch_input.importer_name:
+        raise HTTPException(status_code=422, detail="Choose a registered importer")
     if db.scalar(
         select(RegistrationBatch.id).where(
             func.lower(RegistrationBatch.batch_number) == batch_number.lower()
@@ -735,13 +760,15 @@ async def create_registration_batch_sample(
         batch = RegistrationBatch(
             batch_number=batch_number,
             name=batch_input.name or None,
-            importer_name=batch_input.importer_name,
+            importer_name=(
+                sample_importer.name if sample_importer else batch_input.importer_name
+            ),
             submitted_by_user_id=submitter_id,
             submitted_by_name=submitter_name,
             category_id=batch_input.category_id,
             manufacturer_id=batch_input.manufacturer_id,
             registration_date=batch_input.registration_date,
-            total_quantity=0,
+            total_quantity=batch_input.total_quantity or 0,
             notes=batch_input.notes or None,
             status="DRAFT",
             created_by_user_id=actor.id,
@@ -758,6 +785,8 @@ async def create_registration_batch_sample(
             manufacturing_date=sample_input.manufacturing_date,
             expiry_date=sample_input.expiry_date,
             quality_information=sample_input.quality_information or None,
+            product_quality=sample_input.product_quality,
+            importer_id=sample_importer.id if sample_importer else None,
             max_allowed_selling_price=sample_input.max_allowed_selling_price,
             currency=sample_input.currency.upper(),
             allowed_restrictions=sample_input.allowed_restrictions or None,
@@ -834,6 +863,10 @@ async def update_registration_batch_sample(
         )
     new_image_path = None
     previous_image_path = sample.image_path
+    selected_importer_id = sample_input.importer_id or sample.importer_id
+    importer = db.get(Importer, selected_importer_id) if selected_importer_id else None
+    if sample_input.importer_id and sample_input.importer_id != sample.importer_id:
+        importer = get_importer(db, sample_input.importer_id)
     try:
         if sample_image is not None:
             new_image_path = await store_product_image(sample_image, settings)
@@ -845,6 +878,11 @@ async def update_registration_batch_sample(
         sample.manufacturing_date = sample_input.manufacturing_date
         sample.expiry_date = sample_input.expiry_date
         sample.quality_information = sample_input.quality_information or None
+        if "product_quality" in sample_input.model_fields_set:
+            sample.product_quality = sample_input.product_quality
+        if sample_input.importer_id:
+            sample.importer_id = sample_input.importer_id
+            batch.importer_name = importer.name if importer else batch.importer_name
         sample.max_allowed_selling_price = sample_input.max_allowed_selling_price
         sample.currency = sample_input.currency.upper()
         sample.allowed_restrictions = sample_input.allowed_restrictions or None
@@ -907,6 +945,11 @@ def generate_registration_batch_products(
         select(Product.id).where(Product.registration_batch_id == batch.id).limit(1)
     ):
         raise HTTPException(status_code=409, detail="Products have already been generated")
+    if batch.total_quantity and payload.quantity != batch.total_quantity:
+        raise HTTPException(
+            status_code=422,
+            detail="Generation quantity must match the quantity saved with this batch",
+        )
 
     qr_image_paths: list[Path] = []
     now = datetime.now(UTC)
@@ -930,6 +973,8 @@ def generate_registration_batch_products(
                 registration_batch_id=batch.id,
                 source_sample_id=sample.id,
                 quality_information=sample.quality_information,
+                product_quality=sample.product_quality,
+                importer_id=sample.importer_id,
                 allowed_restrictions=sample.allowed_restrictions,
                 product_references=sample.product_references,
             )
@@ -1100,6 +1145,8 @@ async def create_registration_batch(
         raise HTTPException(
             status_code=422, detail="A batch must contain between 1 and 500 products"
         )
+    if not batch_input.importer_name:
+        raise HTTPException(status_code=422, detail="Importer Name is required")
     existing_ids = [
         item.existing_product_id
         for item in product_inputs
@@ -1748,6 +1795,7 @@ def update_registration_batch(
     request: Request,
     db: DbSession,
     actor: GovernmentAdmin,
+    settings: AppSettings,
 ) -> RegistrationBatchResponse:
     batch = db.scalar(
         select(RegistrationBatch)
@@ -1764,6 +1812,24 @@ def update_registration_batch(
             status_code=409,
             detail="Batch status is derived from product approval statuses and cannot be set manually",
         )
+    if "total_quantity" in values:
+        if values["total_quantity"] > settings.max_batch_generation_quantity:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Quantity exceeds the configured batch generation limit of "
+                    f"{settings.max_batch_generation_quantity}"
+                ),
+            )
+        if db.scalar(
+            select(Product.id)
+            .where(Product.registration_batch_id == batch.id)
+            .limit(1)
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Batch quantity cannot change after product generation",
+            )
     if "importer_name" in values and values["importer_name"] is None:
         raise HTTPException(status_code=422, detail="Importer Name is required")
     if "submitted_by_user_id" in values:

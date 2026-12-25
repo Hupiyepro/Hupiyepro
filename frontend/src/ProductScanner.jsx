@@ -15,6 +15,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { usePublicPreferences } from './PublicPreferencesContext.js'
+import { productQualityLabels } from './productQuality.js'
 import './ProductScanner.css'
 
 const resultLabels = {
@@ -408,7 +409,8 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
                 <dl>
                   <div><dt>{t('Brand')}</dt><dd>{product?.brand || t('Not listed')}</dd></div>
                   <div><dt>{t('Category')}</dt><dd>{product?.category || t('Not listed')}</dd></div>
-                  <div><dt>{t('Product Quality')}</dt><dd>{product?.quality_information || t('Not listed')}</dd></div>
+                  <div><dt>{t('Product Quality')}</dt><dd>{product?.product_quality ? productQualityLabels[product.product_quality] || t('Not listed') : t('Not listed')}</dd></div>
+                  {product?.quality_information && <div><dt>{t('Quality notes')}</dt><dd>{product.quality_information}</dd></div>}
                   {product?.official_prices?.length ? product.official_prices.map((price) => (
                     <div key={price.price_type}>
                       <dt>{t(price.price_type === 'MAXIMUM_RETAIL' ? 'Official maximum retail price' : price.price_type === 'WHOLESALE' ? 'Official wholesale price' : 'Approved selling price')}</dt>
@@ -426,6 +428,8 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
             <dl className="verification-fields">
               <div><dt>{t('Country of Origin')}</dt><dd>{product?.country_of_origin || t('Not listed')}</dd></div>
               <div><dt>{t('Description')}</dt><dd>{product?.description || t('Not listed')}</dd></div>
+              <div><dt>{t('Net Weight')}</dt><dd>{product?.net_weight || t('Not listed')}</dd></div>
+              <div><dt>{t('Packaging Information')}</dt><dd>{product?.packaging_information || t('Not listed')}</dd></div>
             </dl>
           </section>
           <section className="verification-information-section">

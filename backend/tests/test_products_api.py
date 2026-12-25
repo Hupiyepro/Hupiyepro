@@ -62,7 +62,15 @@ def create_admin(client, db_session) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-def create_product(client, headers, quality_information: str | None = None) -> dict:
+def create_product(
+    client,
+    headers,
+    quality_information: str | None = None,
+    *,
+    product_quality: str | None = None,
+    net_weight: str | None = None,
+    packaging_information: str | None = None,
+) -> dict:
     category = client.post(
         "/api/v1/admin/products/categories",
         headers=headers,
@@ -87,6 +95,12 @@ def create_product(client, headers, quality_information: str | None = None) -> d
     }
     if quality_information is not None:
         data["quality_information"] = quality_information
+    if product_quality is not None:
+        data["product_quality"] = product_quality
+    if net_weight is not None:
+        data["net_weight"] = net_weight
+    if packaging_information is not None:
+        data["packaging_information"] = packaging_information
     response = client.post(
         "/api/v1/admin/products",
         headers=headers,
@@ -260,20 +274,54 @@ def test_product_quality_information_is_saved_and_returned(
     client, db_session, product_sequence_values
 ) -> None:
     headers = create_admin(client, db_session)
-    product = create_product(client, headers, quality_information="Premium grade")
+    product = create_product(
+        client,
+        headers,
+        quality_information="Premium grade",
+        product_quality="premium",
+        net_weight="250 g",
+        packaging_information="Sealed pouch",
+    )
 
     assert product["quality_information"] == "Premium grade"
+    assert product["product_quality"] == "premium"
+    assert product["net_weight"] == "250 g"
+    assert product["packaging_information"] == "Sealed pouch"
 
     updated = client.patch(
         f"/api/v1/admin/products/{product['id']}",
         headers=headers,
-        json={"quality_information": "Premium grade, independently inspected"},
+        json={
+            "quality_information": "Premium grade, independently inspected",
+            "product_quality": "standard",
+            "net_weight": "300 g",
+            "packaging_information": "Recyclable carton",
+        },
     )
 
     assert updated.status_code == 200
     assert updated.json()["quality_information"] == (
         "Premium grade, independently inspected"
     )
+    assert updated.json()["product_quality"] == "standard"
+    assert updated.json()["net_weight"] == "300 g"
+    assert updated.json()["packaging_information"] == "Recyclable carton"
+    invalid_quality = client.patch(
+        f"/api/v1/admin/products/{product['id']}",
+        headers=headers,
+        json={"product_quality": "unknown"},
+    )
+    assert invalid_quality.status_code == 422
+
+
+@pytest.mark.parametrize("quality", ["premium", "high", "standard", "low", "poor"])
+def test_product_quality_accepts_only_the_five_catalog_values(
+    client, db_session, product_sequence_values, quality
+) -> None:
+    headers = create_admin(client, db_session)
+    product = create_product(client, headers, product_quality=quality)
+
+    assert product["product_quality"] == quality
 
 
 def test_product_update_preserves_assigned_inactive_select_options(
@@ -870,6 +918,11 @@ def test_product_image_upload_validates_and_stores_decoded_images(
     assert (tmp_path / original_image_path).is_file()
     image = BytesIO()
     Image.new("RGB", (4, 4), color="white").save(image, format="PNG")
+    mismatched_metadata = client.post(
+        f"/api/v1/admin/products/{product['id']}/image",
+        headers=headers,
+        files={"file": ("product.jpg", image.getvalue(), "image/jpeg")},
+    )
     accepted = client.post(
         f"/api/v1/admin/products/{product['id']}/image",
         headers=headers,
@@ -887,6 +940,7 @@ def test_product_image_upload_validates_and_stores_decoded_images(
     )
 
     assert rejected.status_code == 415
+    assert mismatched_metadata.status_code == 415
     assert accepted.status_code == 200
     assert accepted.json()["has_image"] is True
     assert stored_product is not None
@@ -913,6 +967,44 @@ def test_product_image_upload_validates_and_stores_decoded_images(
             f"/api/v1/public/products/{product['id']}/image"
         )
         assert warning_state_image.status_code == 200
+
+
+def test_removing_shared_product_image_preserves_other_references(
+    client, db_session, test_settings, product_sequence_values
+) -> None:
+    headers = create_admin(client, db_session)
+    original_product = create_product(client, headers)
+    shared_product = create_product(client, headers)
+    original_record = db_session.get(Product, UUID(original_product["id"]))
+    shared_record = db_session.get(Product, UUID(shared_product["id"]))
+    assert original_record is not None and shared_record is not None
+    shared_path = original_record.image_path
+    assert shared_path is not None
+    shared_record.image_path = shared_path
+    db_session.commit()
+    stored_file = test_settings.media_storage_dir / shared_path
+    assert stored_file.is_file()
+
+    removed = client.delete(
+        f"/api/v1/admin/products/{original_product['id']}/image",
+        headers=headers,
+    )
+    db_session.expire_all()
+    shared_record = db_session.get(Product, UUID(shared_product["id"]))
+    assert removed.status_code == 204
+    assert shared_record is not None and shared_record.image_path == shared_path
+    assert stored_file.is_file()
+    assert client.get(
+        f"/api/v1/admin/products/{shared_product['id']}/image",
+        headers=headers,
+    ).status_code == 200
+
+    removed_last_reference = client.delete(
+        f"/api/v1/admin/products/{shared_product['id']}/image",
+        headers=headers,
+    )
+    assert removed_last_reference.status_code == 204
+    assert not stored_file.exists()
 
 
 def test_product_identifier_generation_requires_postgresql_sequences(db_session) -> None:

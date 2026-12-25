@@ -7,7 +7,6 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
@@ -45,7 +44,7 @@ from app.models import (
     User,
 )
 from app.price_service import current_prices_by_product, public_official_prices
-from app.qr_codes import resolve_media_path
+from app.product_images import read_product_image
 from app.schemas import (
     CustomerAuthResponse,
     CustomerDashboardResponse,
@@ -860,7 +859,7 @@ def get_public_product_image(
     product_id: UUID,
     db: DbSession,
     settings: AppSettings,
-) -> FileResponse:
+) -> Response:
     product = db.scalar(
         select(Product).where(
             Product.id == product_id,
@@ -870,10 +869,14 @@ def get_public_product_image(
     )
     if product is None or not product.image_path:
         raise HTTPException(status_code=404, detail="Product image not found")
-    path = resolve_media_path(product.image_path, settings)
-    if not path.is_file():
+    stored_image = read_product_image(product.image_path, settings)
+    if stored_image is None:
         raise HTTPException(status_code=404, detail="Product image not found")
-    return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+    return Response(
+        stored_image.content,
+        media_type=stored_image.content_type,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @customer_router.get("/me", response_model=CustomerProfileResponse)

@@ -370,6 +370,9 @@ class ProductCreate(BaseModel):
     country_of_origin: str = Field(min_length=2, max_length=120)
     description: str | None = Field(default=None, max_length=10000)
     quality_information: str | None = Field(default=None, max_length=10000)
+    product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
+    net_weight: str | None = Field(default=None, max_length=80)
+    packaging_information: str | None = Field(default=None, max_length=10000)
 
 
 class ProductUpdate(BaseModel):
@@ -383,6 +386,9 @@ class ProductUpdate(BaseModel):
     country_of_origin: str | None = Field(default=None, min_length=2, max_length=120)
     description: str | None = Field(default=None, max_length=10000)
     quality_information: str | None = Field(default=None, max_length=10000)
+    product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
+    net_weight: str | None = Field(default=None, max_length=80)
+    packaging_information: str | None = Field(default=None, max_length=10000)
 
 
 class ProductCitiesUpdate(BaseModel):
@@ -502,6 +508,9 @@ class VerificationProduct(BaseModel):
     category: str
     brand: str | None
     quality_information: str | None = None
+    product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
+    net_weight: str | None = None
+    packaging_information: str | None = None
     description: str | None = None
     manufacturer: str
     importer: str | None = None
@@ -643,6 +652,9 @@ class ProductInspectionDetail(BaseModel):
 class ProductDetail(ProductListItem):
     description: str | None
     quality_information: str | None
+    product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
+    net_weight: str | None = None
+    packaging_information: str | None = None
     updated_at: datetime
     batches: list[ProductBatchResponse]
     approval_history: list[ProductApprovalEvent]

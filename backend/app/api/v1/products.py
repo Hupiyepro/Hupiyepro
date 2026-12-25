@@ -48,7 +48,12 @@ from app.models import (
     RegistrationBatch,
     User,
 )
-from app.product_images import store_product_image
+from app.product_images import (
+    delete_product_image,
+    delete_product_image_if_unreferenced,
+    read_product_image,
+    store_product_image,
+)
 from app.qr_codes import (
     create_label_sheet,
     create_product_qr_print_pdf,
@@ -251,6 +256,9 @@ def product_detail(db: Session, product: Product) -> ProductDetail:
         **product_list_item(product).model_dump(),
         description=product.description,
         quality_information=product.quality_information,
+        product_quality=product.product_quality,
+        net_weight=product.net_weight,
+        packaging_information=product.packaging_information,
         updated_at=product.updated_at,
         batches=batches,
         approval_history=history,
@@ -708,6 +716,9 @@ async def create_product(
     importer_id: Annotated[UUID | None, Form()] = None,
     description: Annotated[str | None, Form(max_length=10000)] = None,
     quality_information: Annotated[str | None, Form(max_length=10000)] = None,
+    product_quality: Annotated[str | None, Form()] = None,
+    net_weight: Annotated[str | None, Form(max_length=80)] = None,
+    packaging_information: Annotated[str | None, Form(max_length=10000)] = None,
 ) -> ProductDetail:
     try:
         payload = ProductCreate(
@@ -719,6 +730,9 @@ async def create_product(
             country_of_origin=country_of_origin,
             description=description,
             quality_information=quality_information,
+            product_quality=product_quality,
+            net_weight=net_weight,
+            packaging_information=packaging_information,
         )
     except ValidationError as error:
         raise RequestValidationError(error.errors()) from error
@@ -771,13 +785,13 @@ async def create_product(
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        resolve_media_path(product_image_path, settings).unlink(missing_ok=True)
+        delete_product_image(product_image_path, settings)
         if qr_image_path:
             resolve_media_path(qr_image_path, settings).unlink(missing_ok=True)
         raise duplicate_error(error, "Generated product identifier") from error
     except Exception:
         db.rollback()
-        resolve_media_path(product_image_path, settings).unlink(missing_ok=True)
+        delete_product_image(product_image_path, settings)
         if qr_image_path:
             resolve_media_path(qr_image_path, settings).unlink(missing_ok=True)
         raise
@@ -977,12 +991,64 @@ async def upload_product_image(
         db.commit()
     except Exception:
         db.rollback()
-        resolve_media_path(relative_path, settings).unlink(missing_ok=True)
+        delete_product_image(relative_path, settings)
         raise
-    if old_path:
-        resolve_media_path(old_path, settings).unlink(missing_ok=True)
+    delete_product_image_if_unreferenced(db, old_path, settings)
     db.refresh(product)
     return product_detail(db, product)
+
+
+@router.delete("/products/{product_id}/image", status_code=204)
+def remove_product_image(
+    product_id: UUID,
+    request: Request,
+    db: DbSession,
+    actor: GovernmentAdmin,
+    settings: AppSettings,
+) -> Response:
+    batch_id = lock_registration_batch_for_product(db, product_id)
+    product = db.scalar(
+        product_query().where(Product.id == product_id).with_for_update(of=Product)
+    )
+    if product is None:
+        raise not_found("Product")
+    if not product.image_path:
+        raise not_found("Product image")
+    old_path = product.image_path
+    previous_status = product.approval_status
+    product.image_path = None
+    if previous_status == "APPROVED":
+        product.approval_status = "PENDING_REVIEW"
+        set_product_qr_status(db, product.id, False)
+        db.execute(
+            update(ProductSerial)
+            .where(
+                ProductSerial.batch_id.in_(
+                    select(ProductBatch.id).where(ProductBatch.product_id == product.id)
+                )
+            )
+            .values(qr_active=False, qr_activated_at=None)
+        )
+        db.add(
+            ProductApprovalHistory(
+                product_id=product.id,
+                actor_user_id=actor.id,
+                action="EDIT",
+                previous_status=previous_status,
+                new_status="PENDING_REVIEW",
+                note="Product image removed; re-review required",
+            )
+        )
+    write_audit(db, actor, "product.image_removed", request, product.id)
+    if batch_id:
+        synchronize_registration_batch_status(db, batch_id)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    delete_product_image_if_unreferenced(db, old_path, settings)
+    return Response(status_code=204)
 
 
 @router.get("/products/{product_id}/image")
@@ -991,16 +1057,20 @@ def download_product_image(
     db: DbSession,
     _: GovernmentAdmin,
     settings: AppSettings,
-) -> FileResponse:
+) -> Response:
     product = db.get(Product, product_id)
     if product is None:
         raise not_found("Product")
     if not product.image_path:
         raise not_found("Product image")
-    path = resolve_media_path(product.image_path, settings)
-    if not path.is_file():
+    stored_image = read_product_image(product.image_path, settings)
+    if stored_image is None:
         raise not_found("Product image")
-    return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+    return Response(
+        stored_image.content,
+        media_type=stored_image.content_type,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.post("/products/{product_id}/approval", response_model=ProductDetail)

@@ -94,6 +94,7 @@ def test_postgresql_admin_login_authorization_and_logout() -> None:
             yield session
 
     test_settings = Settings(
+        _env_file=None,
         database_url=DATABASE_URL,
         jwt_secret_key="postgresql-integration-test-signing-key",
         app_environment="test",

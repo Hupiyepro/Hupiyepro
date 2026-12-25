@@ -151,6 +151,12 @@ class Settings(DatabaseSettings):
     )
     public_verification_base_url: str = "http://localhost:5173"
     media_storage_dir: Path = Path(__file__).resolve().parents[1] / "storage"
+    product_image_storage_backend: Literal["local", "s3"] = "local"
+    product_image_s3_bucket: str | None = None
+    product_image_s3_region: str = "us-east-1"
+    product_image_s3_endpoint_url: str | None = None
+    product_image_s3_access_key_id: SecretStr | None = Field(default=None, repr=False)
+    product_image_s3_secret_access_key: SecretStr | None = Field(default=None, repr=False)
     sms_provider: Literal["disabled", "mock", "twilio", "textbee"] = "disabled"
     sms_enabled: bool = False
     textbee_api_key: SecretStr | None = None
@@ -165,6 +171,30 @@ class Settings(DatabaseSettings):
 
     @model_validator(mode="after")
     def validate_sms_provider(self) -> Settings:
+        if self.product_image_storage_backend == "s3" and not (
+            self.product_image_s3_bucket and self.product_image_s3_bucket.strip()
+        ):
+            raise ValueError("PRODUCT_IMAGE_S3_BUCKET is required for S3 product image storage")
+        if self.product_image_storage_backend == "s3" and not self.product_image_s3_region.strip():
+            raise ValueError("PRODUCT_IMAGE_S3_REGION must not be empty")
+        if self.app_environment == "production":
+            if self.product_image_storage_backend != "s3":
+                raise ValueError("Production requires PRODUCT_IMAGE_STORAGE_BACKEND=s3")
+            access_key = (
+                self.product_image_s3_access_key_id.get_secret_value().strip()
+                if self.product_image_s3_access_key_id
+                else ""
+            )
+            secret_key = (
+                self.product_image_s3_secret_access_key.get_secret_value().strip()
+                if self.product_image_s3_secret_access_key
+                else ""
+            )
+            if bool(access_key) != bool(secret_key):
+                raise ValueError(
+                    "Configure both PRODUCT_IMAGE_S3_ACCESS_KEY_ID and "
+                    "PRODUCT_IMAGE_S3_SECRET_ACCESS_KEY, or neither when using an IAM role"
+                )
         if self.sms_provider == "mock" and self.app_environment == "production":
             raise ValueError("The mock SMS provider is not allowed in production")
         if self.sms_provider == "twilio" and not all(

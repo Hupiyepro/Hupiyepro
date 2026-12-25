@@ -1,5 +1,6 @@
 import socket
 
+import pytest
 from sqlalchemy.engine import make_url
 
 from app.config import DatabaseSettings, Settings, normalize_origin
@@ -11,6 +12,8 @@ def test_origin_normalization_and_multiple_origins() -> None:
         database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
+        product_image_storage_backend="s3",
+        product_image_s3_bucket="test-product-images",
         cors_origins=(
             " https://hupiyepro.vercel.app/ , "
             "http://localhost:5173, https://example.com/"
@@ -60,6 +63,7 @@ def test_settings_builds_safe_postgresql_url_from_db_fields() -> None:
         db_name="Hubiye2",
         db_ssl=False,
         jwt_secret_key="configuration-test-secret-value-at-least-32",
+        app_environment="test",
     )
 
     url = make_url(settings.database_url)
@@ -109,7 +113,19 @@ def test_non_development_cors_does_not_add_lan_addresses(monkeypatch) -> None:
         database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
+        product_image_storage_backend="s3",
+        product_image_s3_bucket="test-product-images",
         cors_origins="https://hubiye.example",
     )
 
     assert settings.allowed_origins == ["https://hubiye.example"]
+
+
+def test_production_requires_persistent_product_image_storage() -> None:
+    with pytest.raises(ValueError, match="requires PRODUCT_IMAGE_STORAGE_BACKEND=s3"):
+        Settings(
+            _env_file=None,
+            database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
+            jwt_secret_key="configuration-test-secret-value-at-least-32",
+            app_environment="production",
+        )

@@ -398,10 +398,13 @@ def test_customer_only_endpoints_reject_admin_accounts(client, db_session) -> No
 def test_mock_sms_provider_is_rejected_in_production() -> None:
     with pytest.raises(ValueError, match="not allowed in production"):
         Settings(
+            _env_file=None,
             database_url="postgresql+psycopg://test:test@127.0.0.1:3030/test",
             jwt_secret_key="unit-test-signing-key-with-at-least-32-characters",
             app_environment="production",
             sms_provider="mock",
+            product_image_storage_backend="s3",
+            product_image_s3_bucket="test-product-images",
         )
 
 

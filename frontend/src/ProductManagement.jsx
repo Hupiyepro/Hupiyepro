@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import { useNotifications } from './notification-context.js'
+import { productQualityOptions } from './productQuality.js'
 
 const pageDetails = {
   products: {
@@ -149,6 +150,9 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
     country_of_origin: initial?.country_of_origin ?? '',
     description: initial?.description ?? '',
     quality_information: initial?.quality_information ?? '',
+    product_quality: initial?.product_quality ?? '',
+    net_weight: initial?.net_weight ?? '',
+    packaging_information: initial?.packaging_information ?? '',
   })
   const [imageFile, setImageFile] = useState(null)
   const imagePreview = useMemo(
@@ -184,6 +188,9 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
           importer_id: values.importer_id || null,
           description: values.description || null,
           quality_information: values.quality_information.trim() || null,
+          product_quality: values.product_quality || null,
+          net_weight: values.net_weight.trim() || null,
+          packaging_information: values.packaging_information.trim() || null,
           image_file: imageFile,
         })
       }}
@@ -228,9 +235,23 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
       <Field className="pm-field-wide" label="Description">
         <textarea maxLength={10000} onChange={(event) => change('description', event.target.value)} rows={4} value={values.description} />
       </Field>
+      <Field label="Product quality">
+        <select onChange={(event) => change('product_quality', event.target.value)} value={values.product_quality}>
+          <option value="">Not specified</option>
+          {productQualityOptions.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Net weight">
+        <input maxLength={80} onChange={(event) => change('net_weight', event.target.value)} placeholder="e.g. 250 g" value={values.net_weight} />
+      </Field>
+      <Field className="pm-field-wide" label="Packaging information">
+        <textarea maxLength={10000} onChange={(event) => change('packaging_information', event.target.value)} rows={3} value={values.packaging_information} />
+      </Field>
       <Field className="pm-field-wide" label="Product quality information">
         <textarea maxLength={10000} onChange={(event) => change('quality_information', event.target.value)} rows={3} value={values.quality_information} />
-        <small className="pm-form-hint">Describe the product's quality characteristics. Batch quality and inspection status are recorded separately.</small>
+        <small className="pm-form-hint">Legacy quality notes are preserved separately from the classification above. Batch quality and inspection status are recorded separately.</small>
       </Field>
       {!initial && (
         <Field className="pm-field-wide" label="Actual product image *">
@@ -630,6 +651,30 @@ export default function ProductManagement({
     } catch (requestError) {
       setError(requestError.message)
       notifications.error('Failed to upload product image', requestError.message || 'Please try again.')
+    } finally {
+      setUploadingImage(false)
+    }
+  }
+
+  async function removeImage(product) {
+    if (!window.confirm(`Remove the product image for ${product.name}?`)) return
+    setUploadingImage(true)
+    setError('')
+    try {
+      await apiRequest(
+        `/admin/products/${product.id}/image`,
+        { method: 'DELETE' },
+        session,
+        setSession,
+      )
+      setSelectedProduct((current) => current?.id === product.id
+        ? { ...current, has_image: false, image_url: null }
+        : current)
+      setReload((current) => current + 1)
+      notifications.success('Product image removed', 'Other products sharing this image remain unchanged.')
+    } catch (requestError) {
+      setError(requestError.message)
+      notifications.error('Failed to remove product image', requestError.message || 'Please try again.')
     } finally {
       setUploadingImage(false)
     }
@@ -1309,13 +1354,17 @@ export default function ProductManagement({
               <div><span>Registered</span><strong>{new Date(selectedProduct.created_at).toLocaleDateString()}</strong></div>
             </div>
             <div className="pm-description"><span>Description</span><p>{selectedProduct.description || 'No description has been added.'}</p></div>
-            <div className="pm-description"><span>Product quality information</span><p>{selectedProduct.quality_information || 'No product quality information has been added.'}</p></div>
+            <div className="pm-description"><span>Product quality</span><p>{productQualityOptions.find((option) => option.value === selectedProduct.product_quality)?.label || 'Not specified'}</p></div>
+            <div className="pm-description"><span>Net weight</span><p>{selectedProduct.net_weight || 'Not recorded'}</p></div>
+            <div className="pm-description"><span>Packaging information</span><p>{selectedProduct.packaging_information || 'Not recorded'}</p></div>
+            <div className="pm-description"><span>Product quality notes</span><p>{selectedProduct.quality_information || 'No quality notes have been added.'}</p></div>
             <div className="pm-detail-tools">
               <label className="pm-button pm-button-secondary pm-upload-button">
-                <Upload size={15} /> {uploadingImage ? 'Uploading…' : selectedProduct.has_image ? 'Replace product image' : 'Upload product image'}
+                <Upload size={15} /> {uploadingImage ? 'Saving…' : selectedProduct.has_image ? 'Replace product image' : 'Upload product image'}
                 <input accept="image/jpeg,image/png,image/webp" disabled={uploadingImage} onChange={(event) => uploadImage(selectedProduct, event.target.files?.[0])} type="file" />
               </label>
               {selectedProduct.has_image && <button className="pm-button pm-button-secondary" onClick={() => downloadFile(selectedProduct.image_url, `${selectedProduct.product_code}-image`)} type="button"><ArrowDownToLine size={15} /> View image</button>}
+              {selectedProduct.has_image && <button className="pm-button pm-button-secondary" disabled={uploadingImage} onClick={() => removeImage(selectedProduct)} type="button"><Trash2 size={15} /> Remove image</button>}
               {selectedProduct.qr_active && selectedProduct.qr_download_url && <button className="pm-button pm-button-secondary" onClick={() => downloadFile(selectedProduct.qr_download_url, `${selectedProduct.serial_number}.png`)} type="button"><QrCode size={15} /> Download product QR</button>}
               {selectedProduct.qr_active && <button className="pm-button pm-button-secondary" disabled={busy} onClick={() => revokeProductQr(selectedProduct)} type="button">Revoke product QR</button>}
               {selectedProduct.approval_status === 'APPROVED' && <button className="pm-button pm-button-secondary" onClick={() => downloadFile(`/api/v1/admin/products/${selectedProduct.id}/qr-labels.pdf`, `${selectedProduct.product_code}-qr-labels.pdf`)} type="button"><QrCode size={15} /> Print QR labels</button>}

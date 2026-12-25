@@ -152,6 +152,9 @@ def test_verification_returns_product_and_batch_details_without_fabricated_value
     db_session.add(importer)
     product.description = "Keep refrigerated."
     product.quality_information = "Premium grade"
+    product.product_quality = "premium"
+    product.net_weight = "250 g"
+    product.packaging_information = "Sealed pouch"
     product.importer = importer
     batch.manufacture_date = date(2025, 3, 14)
     batch.expiry_date = date(2027, 3, 14)
@@ -167,6 +170,9 @@ def test_verification_returns_product_and_batch_details_without_fabricated_value
         "category": product.category.name,
         "brand": product.brand,
         "quality_information": "Premium grade",
+        "product_quality": "premium",
+        "net_weight": "250 g",
+        "packaging_information": "Sealed pouch",
         "description": "Keep refrigerated.",
         "manufacturer": product.manufacturer.name,
         "importer": importer.name,
@@ -187,6 +193,9 @@ def test_verification_returns_product_and_batch_details_without_fabricated_value
     )
     assert serial_response.status_code == 200
     assert serial_response.json()["product"]["quality_information"] == "Premium grade"
+    assert serial_response.json()["product"]["product_quality"] == "premium"
+    assert serial_response.json()["product"]["net_weight"] == "250 g"
+    assert serial_response.json()["product"]["packaging_information"] == "Sealed pouch"
     assert serial_response.json()["product"]["description"] == "Keep refrigerated."
     assert serial_response.json()["product"]["importer"] == importer.name
     assert serial_response.json()["batch"]["manufacture_date"] == "2025-03-14"
@@ -194,6 +203,9 @@ def test_verification_returns_product_and_batch_details_without_fabricated_value
 
     product.brand = None
     product.quality_information = None
+    product.product_quality = None
+    product.net_weight = None
+    product.packaging_information = None
     product.description = None
     product.importer = None
     product.country_of_origin = None
@@ -205,6 +217,9 @@ def test_verification_returns_product_and_batch_details_without_fabricated_value
     assert missing_info.status_code == 200
     assert missing_info.json()["product"]["brand"] is None
     assert missing_info.json()["product"]["quality_information"] is None
+    assert missing_info.json()["product"]["product_quality"] is None
+    assert missing_info.json()["product"]["net_weight"] is None
+    assert missing_info.json()["product"]["packaging_information"] is None
     assert missing_info.json()["product"]["description"] is None
     assert missing_info.json()["product"]["importer"] is None
     assert missing_info.json()["product"]["country_of_origin"] is None

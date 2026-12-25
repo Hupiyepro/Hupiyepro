@@ -14,6 +14,7 @@ os.environ.setdefault(
     "JWT_SECRET_KEY",
     "unit-test-bootstrap-secret-with-at-least-32-characters",
 )
+os.environ.setdefault("APP_ENVIRONMENT", "test")
 
 from app.config import Settings, get_settings
 from app.database import get_db
@@ -24,6 +25,7 @@ from app.models import Base
 @pytest.fixture
 def test_settings(tmp_path) -> Settings:
     return Settings(
+        _env_file=None,
         database_url="postgresql+psycopg://test:test@127.0.0.1:3030/test",
         jwt_secret_key="unit-test-signing-key-with-at-least-32-characters",
         app_environment="test",

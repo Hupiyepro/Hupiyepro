@@ -19,7 +19,6 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -53,7 +52,13 @@ from app.models import (
     RegistrationBatchSample,
     User,
 )
-from app.product_images import store_product_image
+from app.product_images import (
+    delete_product_image,
+    delete_product_image_if_unreferenced,
+    product_image_exists,
+    read_product_image,
+    store_product_image,
+)
 from app.qr_codes import (
     create_product_qr_print_pdf,
     create_verification_token,
@@ -458,10 +463,12 @@ def _product_approval_issues(
     if not product.manufacturer.is_active:
         issues.append("manufacturer is inactive")
     try:
-        image_path = resolve_media_path(product.image_path, settings) if product.image_path else None
+        image_exists = bool(product.image_path) and product_image_exists(
+            product.image_path, settings
+        )
     except ValueError:
-        image_path = None
-    if image_path is None or not image_path.is_file():
+        image_exists = False
+    if not image_exists:
         issues.append("product image is missing or invalid")
     qr_code = product.qr_code
     if qr_code is None:
@@ -772,7 +779,7 @@ async def create_registration_batch_sample(
     except IntegrityError as error:
         db.rollback()
         if image_path:
-            resolve_media_path(image_path, settings).unlink(missing_ok=True)
+            delete_product_image(image_path, settings)
         error_text = str(error.orig).lower()
         if "unique" in error_text or "duplicate" in error_text:
             raise HTTPException(status_code=409, detail="Batch number already exists") from error
@@ -780,7 +787,7 @@ async def create_registration_batch_sample(
     except Exception:
         db.rollback()
         if image_path:
-            resolve_media_path(image_path, settings).unlink(missing_ok=True)
+            delete_product_image(image_path, settings)
         logger.exception("Batch master sample creation failed")
         raise
 
@@ -856,12 +863,12 @@ async def update_registration_batch_sample(
     except Exception:
         db.rollback()
         if new_image_path:
-            resolve_media_path(new_image_path, settings).unlink(missing_ok=True)
+            delete_product_image(new_image_path, settings)
         logger.exception("Batch master sample update failed")
         raise
 
     if new_image_path:
-        resolve_media_path(previous_image_path, settings).unlink(missing_ok=True)
+        delete_product_image_if_unreferenced(db, previous_image_path, settings)
     return _batch_detail_response(db, batch, settings)
 
 
@@ -1045,7 +1052,7 @@ def get_registration_batch_sample_image(
     db: DbSession,
     _: GovernmentAdmin,
     settings: AppSettings,
-) -> FileResponse:
+) -> Response:
     sample = db.scalar(
         select(RegistrationBatchSample).where(
             RegistrationBatchSample.registration_batch_id == batch_id
@@ -1054,12 +1061,16 @@ def get_registration_batch_sample_image(
     if sample is None:
         raise HTTPException(status_code=404, detail="Batch master sample image not found")
     try:
-        path = resolve_media_path(sample.image_path, settings)
+        stored_image = read_product_image(sample.image_path, settings)
     except ValueError as error:
         raise HTTPException(status_code=409, detail="The master sample image path is invalid") from error
-    if not path.is_file():
+    if stored_image is None:
         raise HTTPException(status_code=404, detail="Batch master sample image is missing")
-    return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+    return Response(
+        stored_image.content,
+        media_type=stored_image.content_type,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.post("", response_model=RegistrationBatchDetail, status_code=201)
@@ -1191,7 +1202,6 @@ async def create_registration_batch(
         for upload in uploads:
             image_path = await store_product_image(upload, settings)
             stored_image_paths.append(image_path)
-            saved_paths.append(resolve_media_path(image_path, settings))
 
         batch = RegistrationBatch(
             batch_number=batch_input.batch_number,
@@ -1339,6 +1349,8 @@ async def create_registration_batch(
         db.rollback()
         for path in saved_paths:
             path.unlink(missing_ok=True)
+        for image_path in stored_image_paths:
+            delete_product_image(image_path, settings)
         error_text = str(error.orig).lower()
         if "unique" in error_text or "duplicate" in error_text:
             raise HTTPException(
@@ -1350,6 +1362,8 @@ async def create_registration_batch(
         db.rollback()
         for path in saved_paths:
             path.unlink(missing_ok=True)
+        for image_path in stored_image_paths:
+            delete_product_image(image_path, settings)
         logger.exception("Product registration batch failed")
         raise
 

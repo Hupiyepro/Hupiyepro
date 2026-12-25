@@ -122,7 +122,12 @@ Backend environment variables:
 | `CORS_ORIGINS` | Comma-separated allowed browser origins | Local `.env`, Render |
 | `PUBLIC_VERIFICATION_BASE_URL` | Public frontend URL used in verification links | Local `.env`, Render |
 | `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | Optional authentication policy (defaults are in `app/config.py`) | Backend only |
-| `MEDIA_STORAGE_DIR` | Optional product image and QR file storage path | Backend only |
+| `MEDIA_STORAGE_DIR` | Local development/test image and QR storage path; not durable production image storage | Backend only |
+| `PRODUCT_IMAGE_STORAGE_BACKEND` | `local` for development/tests; `s3` is required in production | Backend only |
+| `PRODUCT_IMAGE_S3_BUCKET` | Private S3-compatible bucket for product and batch sample images | Backend only |
+| `PRODUCT_IMAGE_S3_REGION` | S3-compatible bucket region (defaults to `us-east-1`) | Backend only |
+| `PRODUCT_IMAGE_S3_ENDPOINT_URL` | Optional provider endpoint for S3-compatible services | Backend only |
+| `PRODUCT_IMAGE_S3_ACCESS_KEY_ID`, `PRODUCT_IMAGE_S3_SECRET_ACCESS_KEY` | Optional paired credentials; omit both only when the runtime has an IAM role | Backend secrets |
 | `SMS_PROVIDER`, `SMS_ENABLED`, `SMS_DEFAULT_COUNTRY_CODE`, `SMS_MAX_RECIPIENTS` | Optional SMS behavior | Backend only |
 | `TEXTBEE_API_KEY`, `TEXTBEE_DEVICE_ID`, `TEXTBEE_BASE_URL` | Required only when TextBee SMS is enabled | Backend secrets |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Required only with `SMS_PROVIDER=twilio` | Backend secrets |
@@ -132,12 +137,26 @@ Backend environment variables:
 | `VITE_PUBLIC_BASE_URL` | Optional public frontend URL for local tooling | Local frontend |
 | `HUBIYE_DEV_HTTPS_KEY_FILE`, `HUBIYE_DEV_HTTPS_CERT_FILE` | Optional local HTTPS file paths; not browser variables | Local dev process only |
 
-Product images and generated QR files are stored under `MEDIA_STORAGE_DIR` using
-database-relative paths. The default local directory is suitable for development
-and tests; deployments on ephemeral filesystems must point this setting at a
-persistent mounted volume. The current Render blueprint does not configure such
-a volume, so production image durability still requires an owner-approved
-storage configuration before deployment.
+Development and tests use `MEDIA_STORAGE_DIR` and database-relative image paths.
+Production requires `PRODUCT_IMAGE_STORAGE_BACKEND=s3` and a private
+S3-compatible bucket; the app fails configuration validation rather than
+silently using an ephemeral local filesystem. Product and registration-sample
+image keys remain database-relative and are read through authenticated/public
+application endpoints, so the bucket does not need public access. QR files and
+price-report receipts continue to use their existing local storage behavior.
+
+Before switching an existing deployment to object storage, take a database
+backup and preserve the original media directory. Inventory the distinct
+`products.image_path` and `registration_batch_samples.image_path` keys, copy
+each existing product/sample image to the same key in the private bucket, and
+verify every object by content length, checksum, and image content type. Do not
+overwrite a bucket object on a key collision; resolve collisions to a unique
+key and update every referencing row together only after verification. Check
+product and sample references because generated products can share a sample
+image. Change the backend setting only after all referenced objects have been
+verified; retain the old files until reads have been validated and backups and
+rollback are available. No existing image files or database references are
+changed by this implementation.
 
 `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and `DB_SSL` are an
 optional alternative to `DATABASE_URL`; set all four connection identity fields
@@ -147,9 +166,11 @@ Neon-provided `DATABASE_URL` in Render.
 Before upgrading an existing Neon database, take a backup and inspect
 `uv run alembic current` and `uv run alembic history` from `backend`. Run these
 commands from `backend` so `uv` uses `backend/pyproject.toml` and `backend/.venv`,
-not the unrelated repository-root `.venv`. The
-automatic deploy migration runs the checked-in chain from `0001_stage_1` through
-`0014_temporary_admin_password`. Its upgrade steps create/add schema objects,
+not the unrelated repository-root `.venv`. The checked-in migration chain runs
+from `0001_stage_1` through `0015_product_quality_and_packaging`. Revision
+`0015` adds nullable product quality, net-weight, and packaging fields, does not
+backfill or rewrite legacy quality information, and refuses downgrade while any
+of those fields contain data. Upgrade steps create/add schema objects,
 backfill or normalize existing values, and adjust constraints; they do not drop
 tables or columns. They assume the schema is either fresh or accurately tracked
 by `alembic_version`: if tables exist without a matching Alembic history, stop
@@ -163,8 +184,10 @@ confirmed to match Alembic's history.
 
 ## Batch product registration
 
-After updating the backend, apply database migrations with
-`.\.venv\Scripts\python.exe -m alembic upgrade head`. Revision
+After updating the backend in a local or disposable test environment, apply
+database migrations with `.\.venv\Scripts\python.exe -m alembic upgrade head`.
+Never run this command against production without the project owner's explicit
+approval. Revision
 `0009_registration_batches` adds the administrative registration-batch relationship
 and product quality/restriction/reference fields; existing product rows remain
 unassigned until an administrator explicitly adds them to a batch.

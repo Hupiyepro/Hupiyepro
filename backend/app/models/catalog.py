@@ -214,6 +214,11 @@ class Product(Base):
             "('DRAFT', 'PENDING_REVIEW', 'APPROVED', 'REJECTED', 'SUSPENDED', 'RECALLED')",
             name="ck_products_publication_status",
         ),
+        CheckConstraint(
+            "product_quality IS NULL OR product_quality IN "
+            "('premium', 'high', 'standard', 'low', 'poor')",
+            name="ck_products_product_quality",
+        ),
         Index("ix_products_publication_status_created", "publication_status", "created_at"),
         UniqueConstraint("product_code", name="uq_products_product_code"),
         UniqueConstraint("serial_number", name="uq_products_serial_number"),
@@ -253,6 +258,9 @@ class Product(Base):
         index=True,
     )
     quality_information: Mapped[str | None] = mapped_column(Text)
+    product_quality: Mapped[str | None] = mapped_column(String(16))
+    net_weight: Mapped[str | None] = mapped_column(String(80))
+    packaging_information: Mapped[str | None] = mapped_column(Text)
     allowed_restrictions: Mapped[str | None] = mapped_column(Text)
     product_references: Mapped[str | None] = mapped_column(Text)
     created_by_user_id: Mapped[UUID] = mapped_column(

@@ -17,8 +17,10 @@ def test_password_hash_verifies_only_original_password() -> None:
 
 def test_access_token_has_expiring_admin_identity_claims() -> None:
     settings = Settings(
+        _env_file=None,
         database_url="postgresql+psycopg://user:pass@localhost:3030/hubiye_test",
         jwt_secret_key=SecretStr("test-only-secret-key-with-at-least-32-chars"),
+        app_environment="test",
     )
     user_id = uuid4()
     session_id = uuid4()

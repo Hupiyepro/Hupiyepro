@@ -21,7 +21,6 @@ import {
   LogOut,
   Mail,
   MapPin,
-  Menu,
   Moon,
   PackageCheck,
   QrCode,
@@ -198,8 +197,6 @@ function PublicApp() {
   const [page, setPage] = useState(() => pageFromPath(normalizePublicPath(window.location.pathname)))
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [notificationOpen, setNotificationOpen] = useState(false)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const mobileMenuTriggerRef = useRef(null)
   const filterButtonRef = useRef(null)
   const filterSheetRef = useRef(null)
   const notificationTriggerRef = useRef(null)
@@ -333,7 +330,6 @@ function PublicApp() {
     setRoutePath(nextPath)
     setPage(nextPage)
     setNotificationOpen(false)
-    setMobileMenuOpen(false)
     if (['home', 'products', 'latest', 'overpricing'].includes(nextPage)) setLoading(true)
     if (nextPage === 'product') setProductDetail(null)
     setError('')
@@ -345,27 +341,6 @@ function PublicApp() {
   }
 
   useEffect(() => {
-    if (!mobileMenuOpen) return undefined
-    function handleMenuKeyDown(event) {
-      if (event.key === 'Escape') {
-        setMobileMenuOpen(false)
-        mobileMenuTriggerRef.current?.focus()
-      }
-    }
-    document.addEventListener('keydown', handleMenuKeyDown)
-    return () => document.removeEventListener('keydown', handleMenuKeyDown)
-  }, [mobileMenuOpen])
-
-  useEffect(() => {
-    const desktopQuery = window.matchMedia('(min-width: 901px)')
-    const closeMenuOnDesktop = (event) => {
-      if (event.matches) setMobileMenuOpen(false)
-    }
-    desktopQuery.addEventListener('change', closeMenuOnDesktop)
-    return () => desktopQuery.removeEventListener('change', closeMenuOnDesktop)
-  }, [])
-
-  useEffect(() => {
     const handlePopState = () => {
       const currentPath = window.location.pathname
       const nextPath = normalizePublicPath(currentPath)
@@ -374,7 +349,6 @@ function PublicApp() {
       setRoutePath(nextPath)
       setPage(nextPage)
       setNotificationOpen(false)
-      setMobileMenuOpen(false)
       setError('')
       if (['home', 'products', 'latest', 'overpricing'].includes(nextPage)) setLoading(true)
       if (nextPage === 'product') setProductDetail(null)
@@ -759,7 +733,6 @@ function PublicApp() {
   }
 
   async function handleLogout() {
-    setMobileMenuOpen(false)
     let logoutError = ''
     try {
       if (session) await customerRequest('/auth/customer/logout', { method: 'POST' })
@@ -1049,7 +1022,7 @@ function PublicApp() {
   return (
     <PublicPreferencesProvider language={language} theme={theme}>
     <div className="public-app" data-language={language} data-theme={theme} lang={language}>
-      <header className={`public-header${mobileMenuOpen ? ' public-menu-open' : ''}`}>
+      <header className="public-header">
         <a aria-label="HUBIYE PRO" className="public-brand" href="/" onClick={(event) => { event.preventDefault(); navigate('/') }}>
           <BrandLogo className="public-brand-mark" surface={theme === 'dark' ? 'dark' : 'light'} />
         </a>
@@ -1097,33 +1070,9 @@ function PublicApp() {
             {recallsLoaded && recalls.length > 0 && <span className="public-notification-count">{recalls.length > 9 ? '9+' : recalls.length}</span>}
           </button>
         </div>
-        <button
-          aria-controls="public-top-nav"
-          aria-expanded={mobileMenuOpen}
-          aria-label={t(mobileMenuOpen ? 'Close menu' : 'Open menu')}
-          className="public-mobile-toggle"
-          onClick={() => setMobileMenuOpen((open) => !open)}
-          ref={mobileMenuTriggerRef}
-          type="button"
-        >
-          <span className={`public-menu-icon${mobileMenuOpen ? ' is-hidden' : ' is-visible'}`}>
-            <Menu aria-hidden="true" size={21} />
-          </span>
-          <span className={`public-menu-icon public-menu-icon-close${mobileMenuOpen ? ' is-visible' : ' is-hidden'}`}>
-            <X aria-hidden="true" size={21} />
-          </span>
-        </button>
-        {mobileMenuOpen && (
-          <div
-            aria-hidden="true"
-            className="public-menu-backdrop is-visible"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-        )}
         <nav
           aria-label={t('Main navigation')}
-          className={`public-top-nav${mobileMenuOpen ? ' public-nav-open' : ''}`}
-          id="public-top-nav"
+          className="public-top-nav"
         >
           <a aria-current={page === 'home' ? 'page' : undefined} href="/" onClick={(event) => { event.preventDefault(); navigate('/') }}>{t('Home')}</a>
           <a aria-current={['products', 'product'].includes(page) ? 'page' : undefined} href="/products" onClick={(event) => { event.preventDefault(); navigate('/products') }}>{t('Products')}</a>

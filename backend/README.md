@@ -132,6 +132,13 @@ Backend environment variables:
 | `VITE_PUBLIC_BASE_URL` | Optional public frontend URL for local tooling | Local frontend |
 | `HUBIYE_DEV_HTTPS_KEY_FILE`, `HUBIYE_DEV_HTTPS_CERT_FILE` | Optional local HTTPS file paths; not browser variables | Local dev process only |
 
+Product images and generated QR files are stored under `MEDIA_STORAGE_DIR` using
+database-relative paths. The default local directory is suitable for development
+and tests; deployments on ephemeral filesystems must point this setting at a
+persistent mounted volume. The current Render blueprint does not configure such
+a volume, so production image durability still requires an owner-approved
+storage configuration before deployment.
+
 `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and `DB_SSL` are an
 optional alternative to `DATABASE_URL`; set all four connection identity fields
 (`DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`) together. Prefer the single

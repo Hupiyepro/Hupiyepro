@@ -250,6 +250,7 @@ def product_detail(db: Session, product: Product) -> ProductDetail:
     return ProductDetail(
         **product_list_item(product).model_dump(),
         description=product.description,
+        quality_information=product.quality_information,
         updated_at=product.updated_at,
         batches=batches,
         approval_history=history,
@@ -706,6 +707,7 @@ async def create_product(
     country_of_origin: Annotated[str, Form(min_length=2, max_length=120)],
     importer_id: Annotated[UUID | None, Form()] = None,
     description: Annotated[str | None, Form(max_length=10000)] = None,
+    quality_information: Annotated[str | None, Form(max_length=10000)] = None,
 ) -> ProductDetail:
     try:
         payload = ProductCreate(
@@ -716,6 +718,7 @@ async def create_product(
             importer_id=importer_id,
             country_of_origin=country_of_origin,
             description=description,
+            quality_information=quality_information,
         )
     except ValidationError as error:
         raise RequestValidationError(error.errors()) from error
@@ -868,11 +871,11 @@ def update_product(
     values = payload.model_dump(exclude_unset=True)
     if not values:
         return product_detail(db, product)
-    if "category_id" in values:
+    if "category_id" in values and values["category_id"] != product.category_id:
         get_active_category(db, values["category_id"])
-    if "manufacturer_id" in values:
+    if "manufacturer_id" in values and values["manufacturer_id"] != product.manufacturer_id:
         get_manufacturer(db, values["manufacturer_id"])
-    if "importer_id" in values:
+    if "importer_id" in values and values["importer_id"] != product.importer_id:
         get_importer(db, values["importer_id"])
 
     previous_status = product.approval_status

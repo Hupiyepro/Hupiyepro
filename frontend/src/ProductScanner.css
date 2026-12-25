@@ -262,6 +262,33 @@
   box-shadow: 0 14px 40px rgba(27, 73, 42, 0.07);
 }
 
+.verification-expiry-card {
+  display: flex;
+  width: 100%;
+  min-height: 92px;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 22px;
+  padding: 18px 22px;
+  border: 1px solid rgba(104, 171, 121, 0.3);
+  border-radius: 22px;
+  background: linear-gradient(120deg, #eff9f1, #fbfefb 74%);
+  box-shadow: 0 12px 28px rgba(24, 74, 37, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  color: #39784b;
+}
+
+.verification-expiry-card > svg { flex: 0 0 auto; }
+.verification-expiry-card > div { display: grid; min-width: 0; gap: 4px; }
+.verification-expiry-card span { font-size: 10px; font-weight: 850; letter-spacing: 0.12em; }
+.verification-expiry-card strong { color: #1c3824; font-size: clamp(20px, 3vw, 26px); letter-spacing: -0.02em; }
+.verification-expiry-card small { color: #58745e; font-size: 12px; }
+.verification-expiry-card.is-near-expiry,
+.verification-expiry-card.is-unavailable { border-color: rgba(213, 150, 49, 0.42); background: linear-gradient(120deg, #fff4dc, #fffcf5 74%); color: #9b681d; }
+.verification-expiry-card.is-near-expiry strong,
+.verification-expiry-card.is-unavailable strong { color: #61420f; }
+.verification-expiry-card.is-expired { border-color: rgba(202, 91, 80, 0.42); background: linear-gradient(120deg, #ffebe8, #fff9f8 74%); color: #a43e35; }
+.verification-expiry-card.is-expired strong { color: #742c28; }
+
 .verification-result.result-verified {
   border-color: #b8e4c4;
   background: linear-gradient(140deg, #f3fcf5 0%, #fff 47%);
@@ -307,6 +334,48 @@
   line-height: 1.6;
 }
 
+.verification-result-detail {
+  display: inline-flex;
+  margin: 4px 0 6px !important;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgba(169, 97, 30, 0.1);
+  color: #89551e !important;
+  font-size: 10px !important;
+  font-weight: 800;
+}
+
+.result-verified .verification-result-detail {
+  background: rgba(31, 130, 62, 0.1);
+  color: #23763e !important;
+}
+
+.verification-unavailable {
+  margin: 0 0 22px;
+  padding: 17px 19px;
+  border: 1px solid rgba(202, 91, 80, 0.3);
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fff0ed, #fffafa);
+  color: #742c28;
+}
+
+.verification-unavailable strong { font-size: 13px; letter-spacing: 0.06em; }
+.verification-unavailable p { margin: 6px 0 3px; font-size: 12px; }
+.verification-unavailable small { color: #8d5b55; font-size: 11px; }
+
+.verification-information-section {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(111, 146, 121, 0.18);
+}
+
+.verification-information-section > h3 {
+  margin: 0;
+  color: #1b2b20;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+}
+
 .verification-product-details {
   display: flex;
   gap: 20px;
@@ -336,6 +405,13 @@
   font-size: 17px;
 }
 
+.verification-product-info h4 {
+  margin: 1px 0 4px;
+  color: #1b2b20;
+  font-size: clamp(19px, 2.5vw, 24px);
+  letter-spacing: -0.025em;
+}
+
 .verification-product-info > p {
   margin: 0;
   color: #718078;
@@ -351,6 +427,21 @@
 
 .verification-product-info dl > div {
   min-width: 0;
+}
+
+.verification-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0 0;
+}
+
+.verification-fields > div {
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid rgba(108, 143, 116, 0.13);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.36);
 }
 
 .verification-product-info dt {
@@ -482,29 +573,6 @@
   letter-spacing: -0.025em;
 }
 
-.verification-expiry-card {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  margin-top: 18px;
-  padding: 15px 16px;
-  border: 1px solid rgba(104, 171, 121, 0.24);
-  border-radius: 18px;
-  background: rgba(236, 249, 239, 0.68);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 8px 20px rgba(24, 74, 37, 0.05);
-  color: #39784b;
-}
-
-.verification-expiry-card > svg { flex: 0 0 auto; }
-.verification-expiry-card > div { display: grid; min-width: 0; gap: 3px; }
-.verification-expiry-card span { font-size: 9px; font-weight: 800; letter-spacing: 0.1em; }
-.verification-expiry-card strong { color: #1c3824; font-size: 15px; }
-.verification-expiry-card small { color: #58745e; font-size: 10px; }
-.verification-expiry-card.is-near-expiry { border-color: rgba(213, 150, 49, 0.28); background: rgba(255, 247, 228, 0.7); color: #9b681d; }
-.verification-expiry-card.is-near-expiry strong { color: #61420f; }
-.verification-expiry-card.is-expired { border-color: rgba(202, 91, 80, 0.28); background: rgba(255, 237, 234, 0.72); color: #a43e35; }
-.verification-expiry-card.is-expired strong { color: #742c28; }
-
 .verification-product-info dl,
 .verification-scan-meta {
   gap: 10px;
@@ -527,6 +595,8 @@
 
 .verification-scan-meta dt { color: #76847a; font-size: 10px; }
 .verification-scan-meta dd { overflow-wrap: anywhere; margin: 4px 0 0; color: #29382e; font-size: 11px; font-weight: 700; }
+.verification-fields dt { color: #76847a; font-size: 10px; }
+.verification-fields dd { overflow-wrap: anywhere; margin: 4px 0 0; color: #29382e; font-size: 11px; font-weight: 700; }
 
 .scanner-scan-again {
   display: inline-flex;
@@ -566,6 +636,7 @@
   .verification-product-hero img,
   .verification-image-fallback { border-radius: 16px; }
   .verification-product-info dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .verification-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .verification-product-info dl > div { padding: 9px; }
 }
 
@@ -574,6 +645,7 @@
   .verification-product-details { grid-template-columns: 1fr; }
   .verification-product-hero { width: 112px; }
   .verification-product-info dl,
+  .verification-fields,
   .verification-scan-meta { grid-template-columns: 1fr; }
 }
 
@@ -584,13 +656,26 @@
   }
 .public-app[data-theme="dark"] .verification-result.result-verified { background: linear-gradient(145deg, rgba(12, 70, 39, 0.52), rgba(2, 20, 16, 0.46) 55%); }
 .public-app[data-theme="dark"] .verification-expiry-card { border-color: rgba(116, 207, 139, 0.2); background: rgba(22, 79, 43, 0.32); color: #a6e7b4; }
+.public-app[data-theme="dark"] .verification-expiry-card.is-near-expiry,
+.public-app[data-theme="dark"] .verification-expiry-card.is-unavailable { border-color: rgba(238, 181, 84, 0.32); background: rgba(104, 70, 18, 0.28); color: #ffd58a; }
+.public-app[data-theme="dark"] .verification-expiry-card.is-near-expiry strong,
+.public-app[data-theme="dark"] .verification-expiry-card.is-unavailable strong { color: #ffe3b0; }
+.public-app[data-theme="dark"] .verification-expiry-card.is-expired { border-color: rgba(245, 128, 115, 0.32); background: rgba(112, 38, 34, 0.3); color: #ffaaa1; }
+.public-app[data-theme="dark"] .verification-expiry-card.is-expired strong { color: #ffd1cc; }
 .public-app[data-theme="dark"] .verification-expiry-card strong,
 .public-app[data-theme="dark"] .verification-expiry-card small,
 .public-app[data-theme="dark"] .verification-product-info h3,
+.public-app[data-theme="dark"] .verification-product-info h4,
 .public-app[data-theme="dark"] .verification-product-info dd,
+.public-app[data-theme="dark"] .verification-fields dd,
 .public-app[data-theme="dark"] .verification-scan-meta dd { color: #e3f1e7; }
 .public-app[data-theme="dark"] .verification-product-info dl > div,
+.public-app[data-theme="dark"] .verification-fields > div,
 .public-app[data-theme="dark"] .verification-scan-meta > div { border-color: rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.045); }
+.public-app[data-theme="dark"] .verification-information-section { border-color: rgba(255, 255, 255, 0.1); }
+.public-app[data-theme="dark"] .verification-information-section > h3 { color: #e3f1e7; }
+.public-app[data-theme="dark"] .verification-unavailable { border-color: rgba(245, 128, 115, 0.28); background: rgba(112, 38, 34, 0.28); color: #ffd1cc; }
+.public-app[data-theme="dark"] .verification-unavailable small { color: #ffaaa1; }
 .public-app[data-theme="dark"] .verification-image-fallback { background: rgba(255, 255, 255, 0.06); color: #a6e7b4; }
 .public-app[data-theme="dark"] .scanner-scan-again { border-color: rgba(128, 221, 153, 0.24); background: rgba(55, 166, 88, 0.2); color: #b7f1c5; }
 

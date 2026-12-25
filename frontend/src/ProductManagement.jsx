@@ -68,6 +68,19 @@ const statusClass = {
   RECALLED: 'recalled',
 }
 
+const qualityStatusOptions = [
+  ['PENDING', 'Pending'],
+  ['PASSED', 'Passed'],
+  ['FAILED', 'Failed'],
+]
+
+const inspectionStatusOptions = [
+  ['NOT_INSPECTED', 'Not inspected'],
+  ['PENDING', 'Pending'],
+  ['PASSED', 'Passed'],
+  ['FAILED', 'Failed'],
+]
+
 function ProductStatus({ status }) {
   return <span className={`pm-status pm-status-${statusClass[status] ?? 'draft'}`}>{status?.replaceAll('_', ' ')}</span>
 }
@@ -135,6 +148,7 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
     importer_id: initial?.importer?.id ?? '',
     country_of_origin: initial?.country_of_origin ?? '',
     description: initial?.description ?? '',
+    quality_information: initial?.quality_information ?? '',
   })
   const [imageFile, setImageFile] = useState(null)
   const imagePreview = useMemo(
@@ -169,6 +183,7 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
           ...values,
           importer_id: values.importer_id || null,
           description: values.description || null,
+          quality_information: values.quality_information.trim() || null,
           image_file: imageFile,
         })
       }}
@@ -212,6 +227,10 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
       </Field>
       <Field className="pm-field-wide" label="Description">
         <textarea maxLength={10000} onChange={(event) => change('description', event.target.value)} rows={4} value={values.description} />
+      </Field>
+      <Field className="pm-field-wide" label="Product quality information">
+        <textarea maxLength={10000} onChange={(event) => change('quality_information', event.target.value)} rows={3} value={values.quality_information} />
+        <small className="pm-form-hint">Describe the product's quality characteristics. Batch quality and inspection status are recorded separately.</small>
       </Field>
       {!initial && (
         <Field className="pm-field-wide" label="Actual product image *">
@@ -507,11 +526,24 @@ export default function ProductManagement({
     }
   }
 
+  async function fetchProductDetails(product) {
+    const response = await apiRequest(`/admin/products/${product.id}`, {}, session, setSession)
+    return response.payload
+  }
+
   async function openDetails(product) {
     setError('')
     try {
-      const response = await apiRequest(`/admin/products/${product.id}`, {}, session, setSession)
-      setSelectedProduct(response.payload)
+      setSelectedProduct(await fetchProductDetails(product))
+    } catch (requestError) {
+      setError(requestError.message)
+    }
+  }
+
+  async function openProductEditor(product) {
+    setError('')
+    try {
+      setEditingProduct(await fetchProductDetails(product))
     } catch (requestError) {
       setError(requestError.message)
     }
@@ -1041,7 +1073,7 @@ export default function ProductManagement({
                           <td>
                             <div className="pm-row-actions">
                               <button aria-label={`View ${product.name}`} onClick={() => openDetails(product)} title="View details" type="button"><Search size={15} /></button>
-                              <button aria-label={`Edit ${product.name}`} onClick={() => setEditingProduct(product)} title="Edit product" type="button"><Pencil size={15} /></button>
+                              <button aria-label={`Edit ${product.name}`} onClick={() => openProductEditor(product)} title="Edit product" type="button"><Pencil size={15} /></button>
                               {product.is_active && <button aria-label={`Archive ${product.name}`} onClick={() => archiveProduct(product)} title="Deactivate product" type="button"><Trash2 size={15} /></button>}
                             </div>
                           </td>
@@ -1150,8 +1182,8 @@ export default function ProductManagement({
                 <Field label="Package quantity *"><input max={1000} min={1} name="quantity" required type="number" /></Field>
                 <Field label="Manufacturing date"><input name="manufacture_date" type="date" /></Field>
                 <Field label="Expiry date"><input name="expiry_date" type="date" /></Field>
-                <Field label="Quality status"><select defaultValue="PENDING" name="quality_status"><option>PENDING</option><option>PASSED</option><option>FAILED</option></select></Field>
-                <Field label="Inspection status"><select defaultValue="NOT_INSPECTED" name="inspection_status"><option>NOT_INSPECTED</option><option>PENDING</option><option>PASSED</option><option>FAILED</option></select></Field>
+                <Field label="Quality status"><select defaultValue="PENDING" name="quality_status">{qualityStatusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
+                <Field label="Inspection status"><select defaultValue="NOT_INSPECTED" name="inspection_status">{inspectionStatusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
                 <div className="pm-form-actions pm-field-wide"><button className="pm-button pm-button-primary" disabled={busy || !batchProduct} type="submit"><Plus size={16} /> {busy ? 'Creating…' : 'Create batch and package serials'}</button></div>
               </form>
             )}
@@ -1172,8 +1204,8 @@ export default function ProductManagement({
                       <span className={`pm-active-state ${missing === 0 && batch.serial_count === batch.quantity ? 'is-active' : ''}`}>{missing > 0 ? `Open · ${missing} missing` : batch.serial_count > batch.quantity ? 'Over-assigned' : 'Completed'}</span>
                       {missing > 0 && <button className="pm-button pm-button-small pm-button-secondary pm-generate-serials" disabled={busy} onClick={() => generateMissingSerials(batch)} type="button">Generate missing</button>}
                     </td>
-                    <td><select aria-label={`Quality status for ${batch.batch_code}`} className="pm-inline-select" onChange={(event) => updateBatch(batch.id, 'quality_status', event.target.value)} value={batch.quality_status}><option>PENDING</option><option>PASSED</option><option>FAILED</option></select></td>
-                    <td><select aria-label={`Inspection status for ${batch.batch_code}`} className="pm-inline-select" onChange={(event) => updateBatch(batch.id, 'inspection_status', event.target.value)} value={batch.inspection_status}><option>NOT_INSPECTED</option><option>PENDING</option><option>PASSED</option><option>FAILED</option></select></td>
+                    <td><select aria-label={`Quality status for ${batch.batch_code}`} className="pm-inline-select" onChange={(event) => updateBatch(batch.id, 'quality_status', event.target.value)} value={batch.quality_status}>{qualityStatusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></td>
+                    <td><select aria-label={`Inspection status for ${batch.batch_code}`} className="pm-inline-select" onChange={(event) => updateBatch(batch.id, 'inspection_status', event.target.value)} value={batch.inspection_status}>{inspectionStatusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></td>
                   </tr>
                   )
                 })}
@@ -1277,6 +1309,7 @@ export default function ProductManagement({
               <div><span>Registered</span><strong>{new Date(selectedProduct.created_at).toLocaleDateString()}</strong></div>
             </div>
             <div className="pm-description"><span>Description</span><p>{selectedProduct.description || 'No description has been added.'}</p></div>
+            <div className="pm-description"><span>Product quality information</span><p>{selectedProduct.quality_information || 'No product quality information has been added.'}</p></div>
             <div className="pm-detail-tools">
               <label className="pm-button pm-button-secondary pm-upload-button">
                 <Upload size={15} /> {uploadingImage ? 'Uploading…' : selectedProduct.has_image ? 'Replace product image' : 'Upload product image'}
@@ -1353,10 +1386,10 @@ export default function ProductManagement({
             <div className="pm-card-heading"><span className="pm-card-icon"><Pencil size={18} /></span><div><h2 id="pm-edit-title">Edit product record</h2><p>Editing an approved product sends it back for review and disables existing QR credentials.</p></div></div>
             <ProductForm
               busy={busy}
-              categories={categories.filter((item) => item.is_active)}
-              importers={importers.filter((item) => item.is_active)}
+              categories={categories}
+              importers={importers}
               initial={editingProduct}
-              manufacturers={manufacturers.filter((item) => item.is_active)}
+              manufacturers={manufacturers}
               onCancel={() => setEditingProduct(null)}
               onSubmit={submitProduct}
             />

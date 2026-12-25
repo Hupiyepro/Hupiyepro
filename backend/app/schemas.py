@@ -369,6 +369,7 @@ class ProductCreate(BaseModel):
     importer_id: UUID | None = None
     country_of_origin: str = Field(min_length=2, max_length=120)
     description: str | None = Field(default=None, max_length=10000)
+    quality_information: str | None = Field(default=None, max_length=10000)
 
 
 class ProductUpdate(BaseModel):
@@ -381,6 +382,7 @@ class ProductUpdate(BaseModel):
     importer_id: UUID | None = None
     country_of_origin: str | None = Field(default=None, min_length=2, max_length=120)
     description: str | None = Field(default=None, max_length=10000)
+    quality_information: str | None = Field(default=None, max_length=10000)
 
 
 class ProductCitiesUpdate(BaseModel):
@@ -499,7 +501,10 @@ class VerificationProduct(BaseModel):
     serial_number: str
     category: str
     brand: str | None
+    quality_information: str | None = None
+    description: str | None = None
     manufacturer: str
+    importer: str | None = None
     country_of_origin: str | None
     image_url: str | None
     approval_status: str
@@ -512,6 +517,7 @@ class VerificationProduct(BaseModel):
 class VerificationBatch(BaseModel):
     id: UUID
     batch_code: str
+    manufacture_date: date | None = None
     expiry_date: date | None
     quality_status: str
     inspection_status: str
@@ -523,6 +529,8 @@ class VerificationResponse(BaseModel):
     result: str
     message: str
     verification_date: datetime
+    approval_status: str | None = None
+    expiry_date: date | None = None
     product: VerificationProduct | None
     batch: VerificationBatch | None
     serial_number: str | None
@@ -534,6 +542,8 @@ class SerialVerificationResponse(BaseModel):
     result: str
     message: str
     verification_date: datetime
+    approval_status: str | None = None
+    expiry_date: date | None = None
     product: VerificationProduct | None
     batch: VerificationBatch | None
     serial_number: str | None
@@ -632,6 +642,7 @@ class ProductInspectionDetail(BaseModel):
 
 class ProductDetail(ProductListItem):
     description: str | None
+    quality_information: str | None
     updated_at: datetime
     batches: list[ProductBatchResponse]
     approval_history: list[ProductApprovalEvent]

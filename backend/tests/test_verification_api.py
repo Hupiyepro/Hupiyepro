@@ -7,6 +7,7 @@ from app.models import (
     AuthSession,
     City,
     CustomerProfile,
+    Importer,
     Manufacturer,
     Product,
     ProductBatch,
@@ -110,6 +111,7 @@ def test_verification_checks_approval_expiry_quality_recall_and_revocation(
 ) -> None:
     cases = [
         ("DRAFT", None, "PASSED", "PASSED", False, "NOT_APPROVED"),
+        ("REJECTED", date.today() + timedelta(days=10), "PASSED", "PASSED", False, "NOT_APPROVED"),
         ("APPROVED", date.today() - timedelta(days=1), "PASSED", "PASSED", False, "EXPIRED"),
         ("APPROVED", None, "PENDING", "PASSED", False, "UNDER_INVESTIGATION"),
         ("SUSPENDED", None, "PASSED", "PASSED", False, "SUSPENDED"),
@@ -130,6 +132,8 @@ def test_verification_checks_approval_expiry_quality_recall_and_revocation(
         response = verify(client, token)
         assert response.status_code == 200
         assert response.json()["result"] == expected
+        assert response.json()["approval_status"] == product_status
+        assert response.json()["expiry_date"] == (expiry.isoformat() if expiry else None)
         if expected == "NOT_APPROVED":
             assert response.json()["product"] is None
             assert response.json()["batch"] is None
@@ -138,6 +142,74 @@ def test_verification_checks_approval_expiry_quality_recall_and_revocation(
     assert invalid.status_code == 200
     assert invalid.json()["result"] == "INVALID_QR"
     assert invalid.json()["product"] is None
+
+
+def test_verification_returns_product_and_batch_details_without_fabricated_values(
+    client, db_session
+) -> None:
+    product, batch, _, token = create_package(db_session)
+    importer = Importer(name=f"Importer {uuid4().hex[:8]}")
+    db_session.add(importer)
+    product.description = "Keep refrigerated."
+    product.quality_information = "Premium grade"
+    product.importer = importer
+    batch.manufacture_date = date(2025, 3, 14)
+    batch.expiry_date = date(2027, 3, 14)
+    db_session.commit()
+
+    response = verify(client, token)
+
+    assert response.status_code == 200
+    assert response.json()["product"] == {
+        "id": str(product.id),
+        "name": product.name,
+        "serial_number": product.serial_number,
+        "category": product.category.name,
+        "brand": product.brand,
+        "quality_information": "Premium grade",
+        "description": "Keep refrigerated.",
+        "manufacturer": product.manufacturer.name,
+        "importer": importer.name,
+        "country_of_origin": product.country_of_origin,
+        "image_url": None,
+        "approval_status": "APPROVED",
+        "quality_status": "PASSED",
+        "official_mrp": None,
+        "currency": None,
+        "official_prices": [],
+    }
+    assert response.json()["batch"]["batch_code"] == batch.batch_code
+    assert response.json()["batch"]["manufacture_date"] == "2025-03-14"
+    assert response.json()["batch"]["expiry_date"] == "2027-03-14"
+
+    serial_response = client.get(
+        f"/api/v1/public/verify/serial/{product.serial_number}"
+    )
+    assert serial_response.status_code == 200
+    assert serial_response.json()["product"]["quality_information"] == "Premium grade"
+    assert serial_response.json()["product"]["description"] == "Keep refrigerated."
+    assert serial_response.json()["product"]["importer"] == importer.name
+    assert serial_response.json()["batch"]["manufacture_date"] == "2025-03-14"
+    assert serial_response.json()["expiry_date"] == "2027-03-14"
+
+    product.brand = None
+    product.quality_information = None
+    product.description = None
+    product.importer = None
+    product.country_of_origin = None
+    batch.manufacture_date = None
+    batch.expiry_date = None
+    db_session.commit()
+    missing_info = verify(client, token)
+
+    assert missing_info.status_code == 200
+    assert missing_info.json()["product"]["brand"] is None
+    assert missing_info.json()["product"]["quality_information"] is None
+    assert missing_info.json()["product"]["description"] is None
+    assert missing_info.json()["product"]["importer"] is None
+    assert missing_info.json()["product"]["country_of_origin"] is None
+    assert missing_info.json()["batch"]["manufacture_date"] is None
+    assert missing_info.json()["batch"]["expiry_date"] is None
 
 
 def test_product_level_qr_requires_approval_and_a_passing_quality_inspection(

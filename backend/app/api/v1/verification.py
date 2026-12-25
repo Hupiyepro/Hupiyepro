@@ -67,6 +67,7 @@ def verify_product_by_serial(
         .options(
             selectinload(ProductSerial.batch).selectinload(ProductBatch.product).selectinload(Product.manufacturer),
             selectinload(ProductSerial.batch).selectinload(ProductBatch.product).selectinload(Product.category),
+            selectinload(ProductSerial.batch).selectinload(ProductBatch.product).selectinload(Product.importer),
         )
         .where(ProductSerial.serial_number == serial_number.strip())
     )
@@ -77,6 +78,7 @@ def verify_product_by_serial(
             .options(
                 selectinload(Product.manufacturer),
                 selectinload(Product.category),
+                selectinload(Product.importer),
                 selectinload(Product.batches),
                 selectinload(Product.qr_code),
             )
@@ -122,7 +124,10 @@ def verify_product_by_serial(
                 serial_number=product.serial_number,
                 category=product.category.name,
                 brand=product.brand,
+                quality_information=product.quality_information,
+                description=product.description,
                 manufacturer=product.manufacturer.name,
+                importer=product.importer.name if product.importer else None,
                 country_of_origin=product.country_of_origin,
                 image_url=(
                     f"/api/v1/public/products/{product.id}/image"
@@ -145,11 +150,14 @@ def verify_product_by_serial(
                 result=result,
                 message=STATUS_MESSAGES.get(result, "The serial-number record requires review."),
                 verification_date=now,
+                approval_status=product.approval_status,
+                expiry_date=batch.expiry_date if batch else None,
                 product=product_data,
                 batch=(
                     VerificationBatch(
                         id=batch.id,
                         batch_code=batch.batch_code,
+                        manufacture_date=batch.manufacture_date,
                         expiry_date=batch.expiry_date,
                         quality_status=batch.quality_status,
                         inspection_status=batch.inspection_status,
@@ -197,7 +205,10 @@ def verify_product_by_serial(
         serial_number=product.serial_number,
         category=product.category.name,
         brand=product.brand,
+        quality_information=product.quality_information,
+        description=product.description,
         manufacturer=product.manufacturer.name,
+        importer=product.importer.name if product.importer else None,
         country_of_origin=product.country_of_origin,
         image_url=(f"/api/v1/public/products/{product.id}/image" if product.image_path and result not in {"NOT_APPROVED", "SUSPENDED", "RECALLED"} else None),
         approval_status=product.approval_status,
@@ -210,10 +221,13 @@ def verify_product_by_serial(
         result=result,
         message=STATUS_MESSAGES.get(result, "The serial-number record requires review."),
         verification_date=now,
+        approval_status=product.approval_status,
+        expiry_date=serial.batch.expiry_date,
         product=product_data,
         batch=VerificationBatch(
             id=serial.batch.id,
             batch_code=serial.batch.batch_code,
+            manufacture_date=serial.batch.manufacture_date,
             expiry_date=serial.batch.expiry_date,
             quality_status=serial.batch.quality_status,
             inspection_status=serial.batch.inspection_status,
@@ -328,6 +342,8 @@ def _build_verification_response(
     scan_id: UUID,
     result: str,
     scanned_at: datetime,
+    approval_status: str | None,
+    expiry_date: date | None,
     product: Product | None,
     batch: ProductBatch | None,
     inspection_result: str | None,
@@ -344,7 +360,10 @@ def _build_verification_response(
             serial_number=product.serial_number,
             category=product.category.name,
             brand=product.brand,
+            quality_information=product.quality_information,
+            description=product.description,
             manufacturer=product.manufacturer.name,
+            importer=product.importer.name if product.importer else None,
             country_of_origin=product.country_of_origin,
             image_url=(
                 f"/api/v1/public/products/{product.id}/image"
@@ -379,6 +398,7 @@ def _build_verification_response(
         VerificationBatch(
             id=batch.id,
             batch_code=batch.batch_code,
+            manufacture_date=batch.manufacture_date,
             expiry_date=batch.expiry_date,
             quality_status=batch.quality_status,
             inspection_status=batch.inspection_status,
@@ -392,6 +412,8 @@ def _build_verification_response(
         result=result,
         message=STATUS_MESSAGES[result],
         verification_date=scanned_at,
+        approval_status=approval_status,
+        expiry_date=expiry_date,
         product=product_data,
         batch=batch_data,
         serial_number=(
@@ -454,7 +476,11 @@ def verify_product(
         select(ProductSerial, ProductBatch, Product)
         .join(ProductBatch, ProductBatch.id == ProductSerial.batch_id)
         .join(Product, Product.id == ProductBatch.product_id)
-        .options(selectinload(Product.manufacturer), selectinload(Product.category))
+        .options(
+            selectinload(Product.manufacturer),
+            selectinload(Product.category),
+            selectinload(Product.importer),
+        )
         .where(ProductSerial.qr_token_hash == token_hash)
         .with_for_update(of=ProductSerial)
     ).first()
@@ -464,7 +490,11 @@ def verify_product(
         product_qr_row = db.execute(
             select(ProductQrCode, Product)
             .join(Product, Product.id == ProductQrCode.product_id)
-            .options(selectinload(Product.manufacturer), selectinload(Product.category))
+            .options(
+                selectinload(Product.manufacturer),
+                selectinload(Product.category),
+                selectinload(Product.importer),
+            )
             .where(ProductQrCode.token_hash == token_hash)
             .with_for_update(of=ProductQrCode)
         ).first()
@@ -595,6 +625,8 @@ def verify_product(
         scan_id=scan.id,
         result=result,
         scanned_at=now,
+        approval_status=product.approval_status if product is not None else None,
+        expiry_date=batch.expiry_date if batch is not None else None,
         product=None if result == "NOT_APPROVED" else product,
         batch=None if result == "NOT_APPROVED" else batch,
         inspection_result=None if result == "NOT_APPROVED" else inspection_result,

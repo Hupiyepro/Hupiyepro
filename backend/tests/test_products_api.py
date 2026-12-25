@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.api.v1.products import next_product_sequence_value
 from app.models import (
     AuthSession,
+    Importer,
     Manufacturer,
     Product,
     ProductBatch,
@@ -61,7 +62,7 @@ def create_admin(client, db_session) -> dict[str, str]:
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-def create_product(client, headers) -> dict:
+def create_product(client, headers, quality_information: str | None = None) -> dict:
     category = client.post(
         "/api/v1/admin/products/categories",
         headers=headers,
@@ -76,17 +77,20 @@ def create_product(client, headers) -> dict:
     assert manufacturer.status_code == 201
     image = BytesIO()
     Image.new("RGB", (4, 4), color="white").save(image, format="PNG")
+    data = {
+        "name": "Test product",
+        "brand": "Test brand",
+        "category_id": category.json()["id"],
+        "manufacturer_id": manufacturer.json()["id"],
+        "country_of_origin": "Test country",
+        "description": "Registered by an API test",
+    }
+    if quality_information is not None:
+        data["quality_information"] = quality_information
     response = client.post(
         "/api/v1/admin/products",
         headers=headers,
-        data={
-            "name": "Test product",
-            "brand": "Test brand",
-            "category_id": category.json()["id"],
-            "manufacturer_id": manufacturer.json()["id"],
-            "country_of_origin": "Test country",
-            "description": "Registered by an API test",
-        },
+        data=data,
         files={"file": ("product.png", image.getvalue(), "image/png")},
     )
     assert response.status_code == 201, response.text
@@ -250,6 +254,103 @@ def test_product_routes_require_government_admin_and_generate_unique_identifiers
         json={"action": "SUBMIT"},
     )
     assert inactive_submit.status_code == 409
+
+
+def test_product_quality_information_is_saved_and_returned(
+    client, db_session, product_sequence_values
+) -> None:
+    headers = create_admin(client, db_session)
+    product = create_product(client, headers, quality_information="Premium grade")
+
+    assert product["quality_information"] == "Premium grade"
+
+    updated = client.patch(
+        f"/api/v1/admin/products/{product['id']}",
+        headers=headers,
+        json={"quality_information": "Premium grade, independently inspected"},
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["quality_information"] == (
+        "Premium grade, independently inspected"
+    )
+
+
+def test_product_update_preserves_assigned_inactive_select_options(
+    client, db_session, product_sequence_values
+) -> None:
+    headers = create_admin(client, db_session)
+    product = create_product(client, headers)
+    importer_response = client.post(
+        "/api/v1/admin/products/importers",
+        headers=headers,
+        json={"name": f"Importer {uuid4().hex[:8]}", "country": "Test country"},
+    )
+    assert importer_response.status_code == 201
+    importer_id = importer_response.json()["id"]
+    linked_product = client.patch(
+        f"/api/v1/admin/products/{product['id']}",
+        headers=headers,
+        json={"importer_id": importer_id},
+    )
+    assert linked_product.status_code == 200
+
+    category = db_session.get(ProductCategory, UUID(product["category"]["id"]))
+    manufacturer = db_session.get(Manufacturer, UUID(product["manufacturer"]["id"]))
+    importer = db_session.get(Importer, UUID(importer_id))
+    assert category is not None
+    assert manufacturer is not None
+    assert importer is not None
+    category.is_active = False
+    manufacturer.is_active = False
+    importer.is_active = False
+    db_session.commit()
+
+    updated = client.patch(
+        f"/api/v1/admin/products/{product['id']}",
+        headers=headers,
+        json={
+            "name": "Updated with archived references",
+            "category_id": product["category"]["id"],
+            "manufacturer_id": product["manufacturer"]["id"],
+            "importer_id": importer_id,
+        },
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["category"]["id"] == product["category"]["id"]
+    assert updated.json()["manufacturer"]["id"] == product["manufacturer"]["id"]
+    assert updated.json()["importer"]["id"] == importer_id
+
+
+def test_batch_quality_select_values_match_database_status_contract(
+    client, db_session, product_sequence_values
+) -> None:
+    headers = create_admin(client, db_session)
+    product = create_product(client, headers)
+    batch = ProductBatch(
+        product_id=UUID(product["id"]),
+        batch_code=f"QUALITY-{uuid4().hex[:8]}",
+        quantity=1,
+    )
+    db_session.add(batch)
+    db_session.commit()
+
+    updated = client.patch(
+        f"/api/v1/admin/products/batches/{batch.id}",
+        headers=headers,
+        json={"quality_status": "PASSED", "inspection_status": "PENDING"},
+    )
+    invalid = client.patch(
+        f"/api/v1/admin/products/batches/{batch.id}",
+        headers=headers,
+        json={"quality_status": "GOOD"},
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["quality_status"] == "PASSED"
+    assert updated.json()["inspection_status"] == "PENDING"
+    assert invalid.status_code == 422
 
 
 def test_product_qr_printing_uses_inclusive_local_qr_registration_dates_and_admin_auth(
@@ -754,12 +855,19 @@ def test_product_image_upload_validates_and_stores_decoded_images(
     test_settings.media_storage_dir = tmp_path
     headers = create_admin(client, db_session)
     product = create_product(client, headers)
+    stored_product = db_session.get(Product, UUID(product["id"]))
+    assert stored_product is not None
+    original_image_path = stored_product.image_path
+    assert original_image_path is not None
+    assert (tmp_path / original_image_path).is_file()
 
     rejected = client.post(
         f"/api/v1/admin/products/{product['id']}/image",
         headers=headers,
         files={"file": ("not-an-image.txt", b"not an image", "text/plain")},
     )
+    assert stored_product.image_path == original_image_path
+    assert (tmp_path / original_image_path).is_file()
     image = BytesIO()
     Image.new("RGB", (4, 4), color="white").save(image, format="PNG")
     accepted = client.post(
@@ -767,6 +875,7 @@ def test_product_image_upload_validates_and_stores_decoded_images(
         headers=headers,
         files={"file": ("product.png", image.getvalue(), "image/png")},
     )
+    db_session.expire_all()
     stored_product = db_session.get(Product, UUID(product["id"]))
     anonymous_image = client.get(f"/api/v1/admin/products/{product['id']}/image")
     admin_image = client.get(
@@ -780,13 +889,15 @@ def test_product_image_upload_validates_and_stores_decoded_images(
     assert rejected.status_code == 415
     assert accepted.status_code == 200
     assert accepted.json()["has_image"] is True
+    assert stored_product is not None
+    assert stored_product.image_path != original_image_path
     assert anonymous_image.status_code == 401
     assert admin_image.status_code == 200
     assert admin_image.headers["content-type"] == "image/png"
     assert unpublished_public_image.status_code == 404
-    assert stored_product is not None
     assert stored_product.image_path is not None
     assert (tmp_path / stored_product.image_path).is_file()
+    assert not (tmp_path / original_image_path).exists()
     stored_product.approval_status = "APPROVED"
     db_session.commit()
 

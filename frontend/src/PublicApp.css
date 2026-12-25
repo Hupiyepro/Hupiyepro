@@ -144,8 +144,7 @@
   font-size: 12px;
 }
 
-.public-signout,
-.public-mobile-toggle {
+.public-signout {
   display: grid;
   width: 39px;
   height: 39px;
@@ -155,10 +154,6 @@
   background: white;
   color: #64748b;
   cursor: pointer;
-}
-
-.public-mobile-toggle {
-  display: none;
 }
 
 .public-main {
@@ -2094,10 +2089,6 @@
     padding: env(safe-area-inset-top) 20px 0;
   }
 
-  .public-mobile-toggle {
-    display: grid;
-  }
-
   .public-nav {
     position: absolute;
     top: 65px;
@@ -3784,7 +3775,6 @@
 }
 
 .public-app[data-theme="dark"] .public-preference-button,
-.public-app[data-theme="dark"] .public-mobile-toggle,
 .public-app[data-theme="dark"] .public-signout {
   border-color: #315342;
   background: #142a1f;
@@ -4113,10 +4103,6 @@
     padding: env(safe-area-inset-top) 20px 0;
   }
 
-  .public-mobile-toggle {
-    display: grid;
-  }
-
   .public-nav {
     position: absolute;
     top: calc(66px + env(safe-area-inset-top));
@@ -4265,10 +4251,6 @@
     width: 34px;
   }
 
-  .public-mobile-toggle {
-    width: 36px;
-    height: 36px;
-  }
 }
 
 .public-app {
@@ -4376,8 +4358,6 @@
 .public-menu-chevron,
 .public-menu-heading,
 .public-menu-section-label,
-.public-mobile-toggle,
-.public-menu-backdrop,
 .public-menu-close {
   display: none;
 }
@@ -4593,7 +4573,6 @@
 .public-nav a:focus-visible,
 .public-nav button:focus-visible,
 .public-preferences button:focus-visible,
-.public-mobile-toggle:focus-visible,
 .public-bottom-nav button:focus-visible,
 .public-product-card button:focus-visible {
   outline: 3px solid rgba(25, 139, 69, 0.35);
@@ -5205,23 +5184,6 @@
     font-weight: 850;
   }
 
-  .public-mobile-toggle {
-    display: grid;
-    width: 39px;
-    height: 39px;
-    flex: 0 0 auto;
-    border: 1px solid rgba(37, 91, 56, 0.11);
-    border-radius: 13px;
-    background: rgba(255, 255, 255, 0.85);
-    color: #284431;
-    place-items: center;
-  }
-
-  .public-menu-open .public-mobile-toggle {
-    background: #eff8f0;
-    color: #177340;
-  }
-
   .public-nav {
     position: fixed;
     z-index: 112;
@@ -5372,11 +5334,6 @@
   .public-header-account > * {
     flex: 1;
     justify-content: center;
-  }
-
-  .public-menu-open .public-bottom-nav {
-    opacity: 0;
-    pointer-events: none;
   }
 
   .public-main {
@@ -5647,7 +5604,6 @@
   }
 
   .public-app[data-theme="dark"] .public-menu-close,
-  .public-app[data-theme="dark"] .public-mobile-toggle,
   .public-app[data-theme="dark"] .catalog-mobile-filter-button {
     border-color: rgba(207, 238, 214, 0.1);
     background: #1c2a20;
@@ -5707,10 +5663,7 @@
     min-height: 33px;
   }
 
-  .public-mobile-toggle {
-    width: 36px;
-    height: 36px;
-  }
+
 
   .public-main {
     padding-right: 10px;
@@ -6268,13 +6221,6 @@
     padding: 0 8px;
   }
 
-  .public-app .public-mobile-toggle {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
-  }
-
   .public-app .public-bottom-nav > button {
     min-height: 48px;
   }
@@ -6396,7 +6342,6 @@
   .public-app[data-theme] .public-header .public-nav > a,
   .public-app[data-theme] .public-header .public-preference-button,
   .public-app[data-theme] .public-header .public-notification-toggle,
-  .public-app[data-theme] .public-header .public-mobile-toggle,
   .public-app[data-theme] .public-header .public-signout,
   .public-app[data-theme] .public-header .public-header-auth .public-button,
   .public-app[data-theme] .public-header .public-header-account .public-button {
@@ -6419,7 +6364,6 @@
 
   .public-app[data-theme] .public-header .public-preference-button:hover,
   .public-app[data-theme] .public-header .public-notification-toggle:hover,
-  .public-app[data-theme] .public-header .public-mobile-toggle:hover,
   .public-app[data-theme] .public-header .public-signout:hover,
   .public-app[data-theme] .public-header .public-header-auth .public-button:hover:not(:disabled),
   .public-app[data-theme] .public-header .public-header-account .public-button:hover:not(:disabled) {
@@ -6440,7 +6384,6 @@
   .public-app[data-theme="dark"] .public-header .public-login-link:hover,
   .public-app[data-theme="dark"] .public-header .public-preference-button:hover,
   .public-app[data-theme="dark"] .public-header .public-notification-toggle:hover,
-  .public-app[data-theme="dark"] .public-header .public-mobile-toggle:hover,
   .public-app[data-theme="dark"] .public-header .public-signout:hover {
     color: #8af095;
     text-decoration-color: #63e975;
@@ -6884,7 +6827,7 @@
   }
 }
 
-/* Responsive public navigation: one link set, presented inline or as a mobile drawer. */
+/* Responsive public navigation uses inline links on tablets and desktop. */
 .public-app .public-top-nav {
   display: flex;
   align-items: center;
@@ -6925,11 +6868,6 @@
 }
 
 @media (min-width: 901px) {
-  .public-app .public-mobile-toggle,
-  .public-app .public-menu-backdrop {
-    display: none !important;
-  }
-
   .public-app .public-top-nav {
     position: static;
     flex: 0 1 auto;
@@ -6948,154 +6886,31 @@
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 760px) {
   .public-app .public-header {
     gap: 10px;
   }
 
-  .public-app .public-header.public-menu-open {
-    z-index: 120;
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
+  .public-app .public-top-nav {
+    display: none;
   }
+}
 
-  .public-app .public-mobile-toggle {
-    display: grid;
-    position: relative;
-    z-index: 123;
-    flex: 0 0 46px;
-    margin-left: auto;
+@media (min-width: 761px) and (max-width: 1100px) {
+  .public-app .public-header {
+    flex-wrap: wrap;
+    padding-bottom: 12px;
   }
 
   .public-app .public-top-nav {
-    position: fixed;
-    z-index: 122;
-    top: auto;
-    right: 12px;
-    bottom: calc(88px + env(safe-area-inset-bottom));
-    left: 12px;
-    display: flex;
-    max-height: min(72dvh, 600px);
-    flex: none;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    gap: 5px;
-    margin: 0;
-    padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
-    overflow: auto;
-    border: 1px solid rgba(255, 255, 255, 0.45);
-    border-radius: 26px;
-    background: rgba(255, 255, 255, 0.3);
-    box-shadow: 0 10px 35px rgba(0, 0, 0, 0.08), 0 3px 12px rgba(2, 44, 34, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 0 30px rgba(34, 197, 94, 0.08);
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(18px) scale(0.985);
-    transform-origin: bottom center;
-    visibility: hidden;
-    backdrop-filter: blur(28px) saturate(180%);
-    -webkit-backdrop-filter: blur(28px) saturate(180%);
-    transition: opacity 240ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1), visibility 240ms ease;
-  }
-
-  .public-app .public-top-nav.public-nav-open {
-    display: flex;
-    opacity: 1;
-    pointer-events: auto;
-    transform: translateY(0) scale(1);
-    visibility: visible;
-  }
-
-  .public-app .public-top-nav > a:not(.public-top-login) {
-    min-height: 48px;
-    padding: 0 12px;
-    border-radius: 13px;
-    color: #263b2d;
-    font-size: 14px;
-  }
-
-  .public-app .public-top-nav > .public-top-nav-scan {
-    color: #16803d;
-  }
-
-  .public-app .public-top-nav > a:not(.public-top-login):hover,
-  .public-app .public-top-nav > a:not(.public-top-login)[aria-current="page"] {
-    background: rgba(34, 197, 94, 0.1);
-    color: #126b39;
-  }
-
-  .public-app .public-top-nav .public-top-login {
-    width: 100%;
-    min-height: 48px;
-    margin-top: 5px;
-    border-radius: 14px;
-  }
-
-  .public-app .public-top-account-actions {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 9px;
-    margin-top: 5px;
-  }
-
-  .public-app .public-top-account-actions > button {
-    min-height: 48px;
-    padding: 0 10px;
-  }
-
-  .public-app .public-menu-backdrop {
-    position: fixed;
-    z-index: 121;
-    inset: 0;
-    display: block;
-    width: 100%;
-    border: 0;
-    background: rgba(5, 18, 11, 0.24);
-    opacity: 0;
-    pointer-events: none;
-    visibility: hidden;
-    backdrop-filter: blur(5px);
-    -webkit-backdrop-filter: blur(5px);
-    transition: opacity 240ms ease, visibility 240ms ease;
-  }
-
-  .public-app .public-menu-backdrop.is-visible {
-    opacity: 1;
-    pointer-events: auto;
-    visibility: visible;
-  }
-
-  .public-app[data-theme="dark"] .public-top-nav {
-    border-color: rgba(255, 255, 255, 0.12);
-    background: rgba(2, 20, 16, 0.3);
-    box-shadow: 0 12px 38px rgba(0, 0, 0, 0.25), 0 3px 12px rgba(2, 44, 34, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 0 30px rgba(34, 197, 94, 0.1);
-    backdrop-filter: blur(28px) saturate(160%);
-    -webkit-backdrop-filter: blur(28px) saturate(160%);
-  }
-
-  .public-app[data-theme="dark"] .public-top-nav > a:not(.public-top-login) {
-    color: #e1eee5;
-  }
-
-  .public-app[data-theme="dark"] .public-top-nav > .public-top-nav-scan {
-    color: #a8f0b8;
-  }
-
-  .public-app[data-theme="dark"] .public-top-nav > a:not(.public-top-login):hover,
-  .public-app[data-theme="dark"] .public-top-nav > a:not(.public-top-login)[aria-current="page"] {
-    background: rgba(77, 220, 112, 0.14);
-    color: #a8f0b8;
-  }
-
-  .public-app[data-theme="dark"] .public-menu-backdrop {
-    background: rgba(0, 8, 5, 0.38);
+    flex: 0 0 100%;
+    justify-content: center;
+    margin-left: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .public-app .public-top-nav,
-  .public-app .public-menu-backdrop,
-  .public-app .public-mobile-toggle {
+  .public-app .public-top-nav {
     transition: none !important;
   }
 }

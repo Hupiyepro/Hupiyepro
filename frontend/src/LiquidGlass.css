@@ -197,7 +197,6 @@ textarea:focus {
 
 .save-product,
 .public-preference-button,
-.public-mobile-toggle,
 .public-signout {
   border-radius: 12px;
   box-shadow: 0 5px 15px rgba(34, 197, 94, 0.05);

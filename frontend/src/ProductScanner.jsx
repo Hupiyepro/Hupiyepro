@@ -55,6 +55,11 @@ function createRequestId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
+function formatDisplayDate(value) {
+  const match = typeof value === 'string' ? value.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : null
+}
+
 function cameraErrorMessage(error) {
   if (error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError') {
     return 'Camera permission was denied. Allow camera access in your browser settings, or upload an image.'
@@ -84,6 +89,7 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
   const [isVerifying, setIsVerifying] = useState(false)
   const [cameraError, setCameraError] = useState('')
   const [inputError, setInputError] = useState('')
+  const [verificationError, setVerificationError] = useState('')
   const [cameraDevices, setCameraDevices] = useState([])
   const [selectedCamera, setSelectedCamera] = useState('')
   const [serialNumber, setSerialNumber] = useState('')
@@ -102,6 +108,7 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
     if (!token || verifyingRef.current) return
     verifyingRef.current = true
     setInputError('')
+    setVerificationError('')
     setVerification(null)
     setProductImageFailed(false)
     setIsVerifying(true)
@@ -116,7 +123,7 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
       )
       setVerification(payload)
     } catch (error) {
-      setInputError(t(error instanceof Error ? error.message : 'Verification request failed.'))
+      setVerificationError(t(error instanceof Error ? error.message : 'Verification request failed.'))
     } finally {
       verifyingRef.current = false
       setIsVerifying(false)
@@ -128,6 +135,7 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
     if (!serial || verifyingRef.current) return
     verifyingRef.current = true
     setInputError('')
+    setVerificationError('')
     setVerification(null)
     setProductImageFailed(false)
     setIsVerifying(true)
@@ -135,7 +143,7 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
       const { payload } = await customerRequest(`/public/verify/serial/${encodeURIComponent(serial)}`, {}, session)
       setVerification({ ...payload, scan_id: null, repeated_scan: false, repeated_scan_count: 0 })
     } catch (error) {
-      setInputError(t(error instanceof Error ? error.message : 'Serial-number verification failed.'))
+      setVerificationError(t(error instanceof Error ? error.message : 'Serial-number verification failed.'))
     } finally {
       verifyingRef.current = false
       setIsVerifying(false)
@@ -194,6 +202,7 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
     setCameraError('')
     stopCamera()
     setVerification(null)
+    setVerificationError('')
     const imageUrl = URL.createObjectURL(file)
     try {
       const result = await reader.decodeFromImageUrl(imageUrl)
@@ -219,7 +228,9 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
 
   const imageBaseUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '')
   const verified = verification?.result === 'VERIFIED'
-  const expiryDate = verification?.batch?.expiry_date
+  const product = verification?.product
+  const approvalStatus = verification?.approval_status ?? product?.approval_status ?? null
+  const expiryDate = verification?.expiry_date ?? verification?.batch?.expiry_date
   const expiryDay = expiryDate && /^\d{4}-\d{2}-\d{2}$/.test(expiryDate)
     ? Date.parse(`${expiryDate}T00:00:00Z`)
     : Number.NaN
@@ -230,12 +241,13 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
   const expiryDaysRemaining = Number.isFinite(expiryDay)
     ? Number.isFinite(verificationDay) ? Math.ceil((expiryDay - verificationDay) / 86400000) : null
     : null
+  const formattedExpiryDate = formatDisplayDate(expiryDate)
   const expiryStatus = expiryDaysRemaining === null
     ? t('Expiry date unavailable')
     : expiryDaysRemaining < 0
-      ? t('Expired')
+      ? t('EXPIRED')
       : expiryDaysRemaining <= 30
-        ? t('Near expiry')
+        ? t('NEAR EXPIRY')
         : t('Not expired')
 
   return (
@@ -245,6 +257,42 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
         <h1 id="scanner-title">HUBIYE PRO Scan</h1>
         <p>{t('Scan the package code or upload an image to check it against government records.')}</p>
       </header>
+
+      {verification && (
+        <section
+          className={`verification-expiry-card ${expiryDaysRemaining !== null && expiryDaysRemaining < 0 ? 'is-expired' : expiryDaysRemaining !== null && expiryDaysRemaining <= 30 ? 'is-near-expiry' : !formattedExpiryDate ? 'is-unavailable' : ''}`}
+          aria-label={t('Expiry date')}
+        >
+          <CalendarDays aria-hidden="true" size={24} />
+          <div>
+            <span>{t('EXPIRY DATE')}</span>
+            <strong>{formattedExpiryDate || t('Expiry date unavailable')}</strong>
+            <small>
+              {expiryStatus}
+              {expiryDaysRemaining !== null && expiryDaysRemaining >= 0
+                ? ` · ${expiryDaysRemaining} ${t('days remaining')}`
+                : ''}
+            </small>
+          </div>
+        </section>
+      )}
+      {verificationError && (
+        <>
+          <section className="verification-expiry-card is-unavailable" aria-label={t('Expiry date')}>
+            <CalendarDays aria-hidden="true" size={24} />
+            <div>
+              <span>{t('EXPIRY DATE')}</span>
+              <strong>{t('Expiry date unavailable')}</strong>
+              <small>{t('Product verification could not be completed.')}</small>
+            </div>
+          </section>
+          <article className="verification-unavailable" role="alert">
+            <strong>{t('NOT VERIFIED')}</strong>
+            <p>{t('Product verification could not be completed.')}</p>
+            <small>{verificationError}</small>
+          </article>
+        </>
+      )}
 
       <div className="scanner-grid scanner-vertical">
         <section className="scanner-method">
@@ -342,52 +390,79 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
             </span>
             <div>
               <span className="public-eyebrow">{t('GOVERNMENT RECORD CHECK')}</span>
-              <h2>{t(resultLabels[verification.result] ?? 'Verification result')}</h2>
+              <h2>{t('Verification Status')}: {t(verified ? 'VERIFIED' : 'NOT VERIFIED')}</h2>
+              <p className="verification-result-detail">{t(resultLabels[verification.result] ?? 'Verification result')}</p>
               <p>{t(verification.message)}</p>
             </div>
           </div>
-          {verification.product && (
+          <section className="verification-information-section">
+            <h3>{t('Product Information')}</h3>
             <div className="verification-product-details">
               <div className="verification-product-hero">
-                {verification.product.image_url && !productImageFailed ? (
-                  <img alt={verification.product.name} onError={() => setProductImageFailed(true)} src={`${imageBaseUrl}${verification.product.image_url}`} />
+                {product?.image_url && !productImageFailed ? (
+                  <img alt={product?.name || t('Product image')} onError={() => setProductImageFailed(true)} src={`${imageBaseUrl}${product.image_url}`} />
                 ) : <span className="verification-image-fallback"><QrCode aria-hidden="true" size={32} /></span>}
-                <span className="verification-product-category">{verification.product.category}</span>
               </div>
               <div className="verification-product-info">
-                <h3>{verification.product.name}</h3>
-                <p>{[verification.product.brand, verification.product.manufacturer].filter(Boolean).join(' · ')}</p>
-                <section className={`verification-expiry-card ${expiryDaysRemaining !== null && expiryDaysRemaining < 0 ? 'is-expired' : expiryDaysRemaining !== null && expiryDaysRemaining <= 30 ? 'is-near-expiry' : ''}`} aria-label={t('Expiry information')}>
-                  <CalendarDays aria-hidden="true" size={20} />
-                  <div><span>{t('EXPIRY INFORMATION')}</span><strong>{expiryDate ? new Date(`${expiryDate}T00:00:00Z`).toLocaleDateString() : t('Expiry date unavailable')}</strong><small>{t('Expiry status')}: {expiryStatus}{expiryDaysRemaining !== null && expiryDaysRemaining >= 0 ? ` · ${expiryDaysRemaining} ${t('days remaining')}` : ''}</small></div>
-                </section>
+                <h4>{product?.name || t('Not listed')}</h4>
                 <dl>
-                  <div><dt>{t('Product ID')}</dt><dd>{verification.product.id}</dd></div>
-                  <div><dt>{t('Brand')}</dt><dd>{verification.product.brand || t('Not listed')}</dd></div>
-                  <div><dt>{t('Country of origin')}</dt><dd>{verification.product.country_of_origin || t('Not listed')}</dd></div>
-                  <div><dt>{t('Government status')}</dt><dd>{t(verification.product.approval_status.replaceAll('_', ' '))}</dd></div>
-                  <div><dt>{t('Batch quality')}</dt><dd>{t(verification.product.quality_status.replaceAll('_', ' '))}</dd></div>
-                  {verification.product.official_prices?.length ? verification.product.official_prices.map((price) => (
+                  <div><dt>{t('Brand')}</dt><dd>{product?.brand || t('Not listed')}</dd></div>
+                  <div><dt>{t('Category')}</dt><dd>{product?.category || t('Not listed')}</dd></div>
+                  <div><dt>{t('Product Quality')}</dt><dd>{product?.quality_information || t('Not listed')}</dd></div>
+                  {product?.official_prices?.length ? product.official_prices.map((price) => (
                     <div key={price.price_type}>
                       <dt>{t(price.price_type === 'MAXIMUM_RETAIL' ? 'Official maximum retail price' : price.price_type === 'WHOLESALE' ? 'Official wholesale price' : 'Approved selling price')}</dt>
                       <dd>{price.currency} {Number(price.amount).toFixed(2)}</dd>
                     </div>
-                  )) : verification.product.official_mrp != null && (
-                    <div><dt>{t('Official maximum retail price')}</dt><dd>{verification.product.currency} {Number(verification.product.official_mrp).toFixed(2)}</dd></div>
+                  )) : product?.official_mrp != null && (
+                    <div><dt>{t('Official maximum retail price')}</dt><dd>{product.currency} {Number(product.official_mrp).toFixed(2)}</dd></div>
                   )}
-                  {verification.batch && <div><dt>{t('Batch')}</dt><dd>{verification.batch.batch_code}</dd></div>}
-                  {verification.batch && <div><dt>{t('Inspection')}</dt><dd>{t(verification.batch.inspection_status.replaceAll('_', ' '))}{verification.batch.inspection_result ? ` · ${t(verification.batch.inspection_result)}` : ''}</dd></div>}
-                  {verification.batch && <div><dt>{t('Batch quality')}</dt><dd>{t(verification.batch.quality_status.replaceAll('_', ' '))}</dd></div>}
-                  {verification.serial_number && <div><dt>{t('Package serial')}</dt><dd>{verification.serial_number}</dd></div>}
                 </dl>
               </div>
             </div>
-          )}
+          </section>
+          <section className="verification-information-section">
+            <h3>{t('Product Details')}</h3>
+            <dl className="verification-fields">
+              <div><dt>{t('Country of Origin')}</dt><dd>{product?.country_of_origin || t('Not listed')}</dd></div>
+              <div><dt>{t('Description')}</dt><dd>{product?.description || t('Not listed')}</dd></div>
+            </dl>
+          </section>
+          <section className="verification-information-section">
+            <h3>{t('Manufacturer')}</h3>
+            <dl className="verification-fields">
+              <div><dt>{t('Manufacturer company name')}</dt><dd>{product?.manufacturer || t('Not listed')}</dd></div>
+            </dl>
+          </section>
+          <section className="verification-information-section">
+            <h3>{t('Importer')}</h3>
+            <dl className="verification-fields">
+              <div><dt>{t('Importer name')}</dt><dd>{product?.importer || t('Not listed')}</dd></div>
+            </dl>
+          </section>
+          <section className="verification-information-section">
+            <h3>{t('Batch Information')}</h3>
+            <dl className="verification-fields">
+              <div><dt>{t('Batch Number')}</dt><dd>{verification.batch?.batch_code || t('Not listed')}</dd></div>
+              <div><dt>{t('Production Date')}</dt><dd>{formatDisplayDate(verification.batch?.manufacture_date) || t('Not listed')}</dd></div>
+              {verification.batch?.inspection_status && (
+                <div><dt>{t('Inspection')}</dt><dd>{t(verification.batch.inspection_status.replaceAll('_', ' '))}{verification.batch.inspection_result ? ` · ${t(verification.batch.inspection_result)}` : ''}</dd></div>
+              )}
+              {verification.batch?.quality_status && (
+                <div><dt>{t('Batch Quality')}</dt><dd>{t(verification.batch.quality_status.replaceAll('_', ' '))}</dd></div>
+              )}
+              {verification.serial_number && <div><dt>{t('Package serial')}</dt><dd>{verification.serial_number}</dd></div>}
+            </dl>
+          </section>
+          <section className="verification-information-section verification-approval-section">
+            <h3>{t('Approval Status')}</h3>
+            <dl className="verification-fields">
+              <div><dt>{t('Product Approved')}</dt><dd>{approvalStatus ? t(approvalStatus.replaceAll('_', ' ')) : t('Not available')}</dd></div>
+            </dl>
+          </section>
           <dl className="verification-scan-meta">
             <div><dt>{t('Scan reference')}</dt><dd>{verification.scan_id}</dd></div>
             <div><dt>{t('Checked')}</dt><dd>{new Date(verification.verification_date).toLocaleString()}</dd></div>
-            {verification.batch && <div><dt>{t('Batch')}</dt><dd>{verification.batch.batch_code}</dd></div>}
-            {verification.batch?.inspection_status && <div><dt>{t('Inspection')}</dt><dd>{t(verification.batch.inspection_status.replaceAll('_', ' '))}{verification.batch.inspection_result ? ` · ${t(verification.batch.inspection_result)}` : ''}</dd></div>}
           </dl>
           {verification.repeated_scan && (
             <p className="verification-repeat-note">
@@ -398,7 +473,7 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
           <p className="verification-disclaimer">
             {t('A QR result reports government records only. It cannot independently establish that a physical package is genuine, unopened, or safe. Check the packaging and contact the relevant authority if anything appears wrong.')}
           </p>
-          <button className="scanner-scan-again" onClick={() => { setVerification(null); setInputError(''); void startCamera() }} type="button">
+          <button className="scanner-scan-again" onClick={() => { setVerification(null); setVerificationError(''); setInputError(''); void startCamera() }} type="button">
             <RefreshCw size={16} /> {t('Scan another product')}
           </button>
           {!session && onSignIn && (

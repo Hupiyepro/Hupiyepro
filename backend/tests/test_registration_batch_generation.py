@@ -409,6 +409,67 @@ def test_master_sample_importer_quality_and_generation_count_are_independent(
     assert quantity_update.status_code == 409
 
 
+def test_saved_sample_and_batch_update_commit_together(client, db_session):
+    headers = create_admin(client, db_session)
+    category_id, manufacturer_id = create_catalog_records(client, headers)
+    draft, sample_values = create_sample_batch(
+        client, headers, category_id, manufacturer_id, total_quantity=1
+    )
+    batch_id = draft.json()["id"]
+    importer = db_session.get(Importer, UUID(sample_values["importer_id"]))
+    assert importer is not None
+    batch_update = {
+        "name": "Atomic update",
+        "importer_name": importer.name,
+        "category_id": category_id,
+        "manufacturer_id": manufacturer_id,
+        "registration_date": "2026-12-01",
+        "total_quantity": 2,
+    }
+
+    failed_update = client.patch(
+        f"/api/v1/admin/product-registration-batches/{batch_id}/sample",
+        headers=headers,
+        data={
+            "batch_json": json.dumps(batch_update),
+            "master_sample_json": json.dumps(
+                {**sample_values, "importer_id": str(uuid4())}
+            ),
+        },
+    )
+    assert failed_update.status_code == 422
+    db_session.expire_all()
+    persisted_batch = db_session.get(RegistrationBatch, UUID(batch_id))
+    persisted_sample = db_session.scalar(
+        select(RegistrationBatchSample).where(
+            RegistrationBatchSample.registration_batch_id == UUID(batch_id)
+        )
+    )
+    assert persisted_batch is not None
+    assert persisted_batch.total_quantity == 1
+    assert persisted_batch.name == "Generation test"
+    assert persisted_sample is not None
+    assert persisted_sample.importer_id == UUID(sample_values["importer_id"])
+
+    updated_sample_values = {
+        **sample_values,
+        "description": "Saved in the same transaction as the batch",
+    }
+    successful_update = client.patch(
+        f"/api/v1/admin/product-registration-batches/{batch_id}/sample",
+        headers=headers,
+        data={
+            "batch_json": json.dumps(batch_update),
+            "master_sample_json": json.dumps(updated_sample_values),
+        },
+    )
+    assert successful_update.status_code == 200, successful_update.text
+    result = successful_update.json()
+    assert result["total_quantity"] == 2
+    assert result["name"] == "Atomic update"
+    assert result["master_sample"]["description"] == updated_sample_values["description"]
+
+
 def test_master_sample_rejects_invalid_or_inactive_importer(
     client, db_session
 ):
@@ -498,6 +559,10 @@ def test_sample_create_requires_importer_and_quantity_and_separates_payloads(
             files={"sample_image": ("sample.png", image_bytes(), "image/png")},
         )
         assert response.status_code == 422
+        if selected_importer is None:
+            assert response.json()["detail"] == "Choose a registered importer"
+        else:
+            assert response.json()["detail"] == "Choose an active importer"
 
     mismatched_name = client.post(
         "/api/v1/admin/product-registration-batches/sample",
@@ -569,6 +634,7 @@ def test_sample_create_requires_importer_and_quantity_and_separates_payloads(
             "batch_json": json.dumps(
                 {
                     "batch_number": f"GEN-QUANTITY-MISSING-{uuid4().hex[:8]}",
+                    "importer_name": importer_name,
                     "category_id": category_id,
                     "manufacturer_id": manufacturer_id,
                     "registration_date": "2026-12-01",
@@ -580,6 +646,29 @@ def test_sample_create_requires_importer_and_quantity_and_separates_payloads(
     )
     assert missing_batch_quantity.status_code == 422
 
+    missing_importer_name = client.post(
+        "/api/v1/admin/product-registration-batches/sample",
+        headers=headers,
+        data={
+            "batch_json": json.dumps(
+                {
+                    "batch_number": f"GEN-IMPORTER-NAME-MISSING-{uuid4().hex[:8]}",
+                    "category_id": category_id,
+                    "manufacturer_id": manufacturer_id,
+                    "registration_date": "2026-12-01",
+                    "total_quantity": 1,
+                }
+            ),
+            "master_sample_json": json.dumps(sample_values),
+        },
+        files={"sample_image": ("sample.png", image_bytes(), "image/png")},
+    )
+    assert missing_importer_name.status_code == 422
+    assert any(
+        item["loc"][-1] == "importer_name" and item["type"] == "missing"
+        for item in missing_importer_name.json()["detail"]
+    )
+
     misplaced_quantity = client.post(
         "/api/v1/admin/product-registration-batches/sample",
         headers=headers,
@@ -587,6 +676,7 @@ def test_sample_create_requires_importer_and_quantity_and_separates_payloads(
             "batch_json": json.dumps(
                 {
                     "batch_number": f"GEN-QUANTITY-MISPLACED-{uuid4().hex[:8]}",
+                    "importer_name": importer_name,
                     "category_id": category_id,
                     "manufacturer_id": manufacturer_id,
                     "registration_date": "2026-12-01",

@@ -20,6 +20,13 @@ import {
 } from 'lucide-react'
 import { useNotifications } from './notification-context.js'
 import { productQualityLabels, productQualityOptions } from './productQuality.js'
+import {
+  createMasterSamplePayload,
+  createRegistrationBatchPayload,
+  createRegistrationBatchUpdatePayload,
+  createProductGenerationPayload,
+  validateProductGenerationCount,
+} from './batchProductPayloads.js'
 import './BatchProductWorkflow.css'
 
 const endpoint = '/admin/product-registration-batches'
@@ -428,34 +435,6 @@ function BatchMasterRegistration({
     setSampleSaved(false)
   }
 
-  function batchPayload() {
-    return {
-      batch_number: batch.batch_number.trim(),
-      name: batch.name.trim() || null,
-      submitted_by_user_id: batch.submitted_by_user_id || null,
-      category_id: batch.category_id,
-      manufacturer_id: batch.manufacturer_id,
-      registration_date: batch.registration_date,
-      total_quantity: Number(batch.total_quantity),
-      notes: batch.notes.trim() || null,
-    }
-  }
-
-  function samplePayload() {
-    return {
-      name: sample.name.trim(),
-      brand: sample.brand.trim(),
-      country_of_origin: sample.country_of_origin.trim(),
-      importer_id: sample.importer_id || null,
-      description: sample.description.trim() || null,
-      manufacturing_date: sample.manufacturing_date || null,
-      expiry_date: sample.expiry_date || null,
-      product_quality: sample.product_quality || null,
-      max_allowed_selling_price: sample.max_allowed_selling_price || null,
-      currency: sample.currency.trim().toUpperCase() || 'SOS',
-    }
-  }
-
   async function saveSample(event) {
     event.preventDefault()
     if (busy) return
@@ -486,31 +465,27 @@ function BatchMasterRegistration({
       return
     }
     const body = new FormData()
-    body.append('master_sample_json', JSON.stringify(samplePayload()))
+    body.append('master_sample_json', JSON.stringify(createMasterSamplePayload(sample)))
     if (imageFile) body.append('sample_image', imageFile)
-    if (!savedBatch) body.append('batch_json', JSON.stringify(batchPayload()))
+    if (!savedBatch) {
+      body.append(
+        'batch_json',
+        JSON.stringify(createRegistrationBatchPayload(batch, selectedImporter.name)),
+      )
+    } else {
+      body.append(
+        'batch_json',
+        JSON.stringify(
+          createRegistrationBatchUpdatePayload(
+            batch,
+            selectedImporter.name,
+            batch.submitted_by_user_id || savedBatch.submitted_by_user_id,
+          ),
+        ),
+      )
+    }
     setBusy(true)
     try {
-      if (savedBatch) {
-        const batchUpdate = await apiRequest(
-          `${endpoint}/${savedBatch.id}`,
-          {
-            method: 'PATCH',
-            body: JSON.stringify({
-              total_quantity: requestedQuantity,
-              name: batch.name.trim() || null,
-              submitted_by_user_id: batch.submitted_by_user_id || savedBatch.submitted_by_user_id,
-              category_id: batch.category_id,
-              manufacturer_id: batch.manufacturer_id,
-              registration_date: batch.registration_date,
-              notes: batch.notes.trim() || null,
-            }),
-          },
-          session,
-          setSession,
-        )
-        setSavedBatch(batchUpdate.payload)
-      }
       const result = savedBatch
         ? await apiRequest(`${endpoint}/${savedBatch.id}/sample`, { method: 'PATCH', body }, session, setSession)
         : await apiRequest(`${endpoint}/sample`, { method: 'POST', body }, session, setSession)
@@ -532,17 +507,13 @@ function BatchMasterRegistration({
   async function generateProducts() {
     if (!savedBatch || !sampleSaved || busy) return
     const requestedQuantity = Number(generationCount)
-    const batchQuantity = Number(batch.total_quantity)
-    if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1) {
-      setError('Generation Count must be a positive whole number.')
-      return
-    }
-    if (requestedQuantity > batchQuantity) {
-      setError('Generation Count cannot exceed Batch Total Quantity.')
-      return
-    }
-    if (requestedQuantity > maxQuantity) {
-      setError(`Generation Count cannot exceed the configured maximum of ${maxQuantity.toLocaleString()}.`)
+    const generationError = validateProductGenerationCount(
+      requestedQuantity,
+      savedBatch.total_quantity,
+      maxQuantity,
+    )
+    if (generationError) {
+      setError(generationError)
       return
     }
     setError('')
@@ -550,7 +521,7 @@ function BatchMasterRegistration({
     try {
       const result = await apiRequest(
         `${endpoint}/${savedBatch.id}/generate`,
-        { method: 'POST', body: JSON.stringify({ quantity: requestedQuantity }) },
+        { method: 'POST', body: JSON.stringify(createProductGenerationPayload(requestedQuantity)) },
         session,
         setSession,
       )
@@ -635,7 +606,7 @@ function BatchMasterRegistration({
             <Field label="Generation Count *">
               <input
                 disabled={generated}
-                max={batch.total_quantity || maxQuantity}
+                max={savedBatch?.total_quantity || batch.total_quantity || maxQuantity}
                 min="1"
                 onChange={(event) => setGenerationCount(event.target.value)}
                 required
@@ -643,7 +614,7 @@ function BatchMasterRegistration({
                 type="number"
                 value={generationCount}
               />
-              <small>Must not exceed the batch total of {Number(batch.total_quantity) || 0}.</small>
+              <small>Must not exceed the saved batch total of {Number(savedBatch?.total_quantity ?? batch.total_quantity) || 0}.</small>
             </Field>
             <div className="bp-generation-estimate"><strong>{Number(generationCount) || 0}</strong><span>independent product records will be generated from the saved master sample.</span></div>
             <button className="pm-button pm-button-primary" disabled={busy || !sampleSaved} onClick={generateProducts} type="button"><Package size={16} /> {busy ? 'Generating products…' : `Generate ${Number(generationCount) || 0} products`}</button>

@@ -840,6 +840,7 @@ async def update_registration_batch_sample(
     actor: GovernmentAdmin,
     settings: AppSettings,
     master_sample_json: Annotated[str, Form()],
+    batch_json: Annotated[str | None, Form()] = None,
     sample_image: Annotated[UploadFile | None, File()] = None,
 ) -> RegistrationBatchDetail:
     try:
@@ -848,6 +849,22 @@ async def update_registration_batch_sample(
         )
     except ValidationError as error:
         raise RequestValidationError(error.errors()) from error
+    batch_update_values = {}
+    if batch_json is not None:
+        try:
+            batch_update = RegistrationBatchUpdate.model_validate_json(batch_json)
+        except ValidationError as error:
+            raise RequestValidationError(error.errors()) from error
+        batch_update_values = batch_update.model_dump(exclude_unset=True)
+        if not batch_update_values:
+            raise HTTPException(
+                status_code=422, detail="Provide at least one batch field to update"
+            )
+        if "status" in batch_update_values:
+            raise HTTPException(
+                status_code=409,
+                detail="Batch status is derived from product approval statuses and cannot be set manually",
+            )
 
     batch = db.scalar(
         select(RegistrationBatch)
@@ -870,6 +887,49 @@ async def update_registration_batch_sample(
             status_code=409,
             detail="The master sample cannot be edited after products are generated",
         )
+    if (
+        "total_quantity" in batch_update_values
+        and batch_update_values["total_quantity"]
+        > settings.max_batch_generation_quantity
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Quantity exceeds the configured batch generation limit of "
+                f"{settings.max_batch_generation_quantity}"
+            )
+        )
+    if (
+        "importer_name" in batch_update_values
+        and batch_update_values["importer_name"] is None
+    ):
+        raise HTTPException(status_code=422, detail="Importer Name is required")
+    if "submitted_by_user_id" in batch_update_values:
+        if batch_update_values["submitted_by_user_id"] is None:
+            raise HTTPException(status_code=422, detail="Submitted By user is required")
+        submitter_id, submitter_name = _resolve_submitter(
+            db, batch_update_values["submitted_by_user_id"], actor
+        )
+        batch_update_values["submitted_by_user_id"] = submitter_id
+        batch_update_values["submitted_by_name"] = submitter_name
+    category_changed = (
+        "category_id" in batch_update_values
+        and batch_update_values["category_id"] != batch.category_id
+    )
+    manufacturer_changed = (
+        "manufacturer_id" in batch_update_values
+        and batch_update_values["manufacturer_id"] != batch.manufacturer_id
+    )
+    if category_changed:
+        if batch_update_values["category_id"] is None:
+            raise HTTPException(status_code=422, detail="Batch category cannot be empty")
+        get_active_category(db, batch_update_values["category_id"])
+    if manufacturer_changed:
+        if batch_update_values["manufacturer_id"] is None:
+            raise HTTPException(
+                status_code=422, detail="Batch manufacturer cannot be empty"
+            )
+        get_manufacturer(db, batch_update_values["manufacturer_id"])
     new_image_path = None
     previous_image_path = sample.image_path
     selected_importer_id = sample_input.importer_id or sample.importer_id
@@ -885,10 +945,27 @@ async def update_registration_batch_sample(
     importer = db.get(Importer, selected_importer_id) if selected_importer_id else None
     if sample_input.importer_id and sample_input.importer_id != sample.importer_id:
         importer = get_importer(db, sample_input.importer_id)
+    if importer is None:
+        raise HTTPException(status_code=422, detail="Choose a registered importer")
+    if (
+        "importer_name" in batch_update_values
+        and batch_update_values["importer_name"] != importer.name
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Importer Name must match the selected registered importer",
+        )
     try:
         if sample_image is not None:
             new_image_path = await store_product_image(sample_image, settings)
             sample.image_path = new_image_path
+        for field, value in batch_update_values.items():
+            if field not in {"importer_name", "submitted_by_user_id"}:
+                setattr(batch, field, value)
+        if "submitted_by_user_id" in batch_update_values:
+            batch.submitted_by_user_id = batch_update_values["submitted_by_user_id"]
+            batch.submitted_by_name = batch_update_values["submitted_by_name"]
+        batch.importer_name = importer.name
         sample.name = sample_input.name
         sample.brand = sample_input.brand
         sample.country_of_origin = sample_input.country_of_origin
@@ -905,9 +982,7 @@ async def update_registration_batch_sample(
             if field in sample_input.model_fields_set:
                 value = getattr(sample_input, field)
                 setattr(sample, field, value or None)
-        if sample_input.importer_id:
-            sample.importer_id = sample_input.importer_id
-            batch.importer_name = importer.name if importer else batch.importer_name
+        sample.importer_id = selected_importer_id
         sample.max_allowed_selling_price = sample_input.max_allowed_selling_price
         sample.currency = sample_input.currency.upper()
         db.add(
@@ -920,6 +995,17 @@ async def update_registration_batch_sample(
                 ip_address=request.client.host if request.client else None,
             )
         )
+        if batch_update_values:
+            db.add(
+                AuditLog(
+                    actor_user_id=actor.id,
+                    event_type="product.registration_batch_updated",
+                    resource_type="registration_batch",
+                    resource_id=str(batch.id),
+                    event_metadata={"fields": sorted(batch_update_values)},
+                    ip_address=request.client.host if request.client else None,
+                )
+            )
         db.commit()
     except Exception:
         db.rollback()

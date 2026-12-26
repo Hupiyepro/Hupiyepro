@@ -711,6 +711,7 @@ class RegistrationBatchInput(BaseModel):
 
 
 class RegistrationBatchSampleCreateInput(RegistrationBatchInput):
+    importer_name: str = Field(min_length=1, max_length=180)
     total_quantity: int = Field(gt=0)
 
 

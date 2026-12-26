@@ -6,8 +6,17 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
@@ -30,8 +39,7 @@ from app.models import (
     User,
 )
 from app.price_service import current_prices_by_product
-from app.product_images import store_price_report_receipt
-from app.qr_codes import resolve_media_path
+from app.product_images import delete_media, read_media, store_price_report_receipt
 from app.schemas import (
     AdminPriceReportItem,
     AnalyticsGroup,
@@ -160,13 +168,17 @@ def _customer_report_response(
     )
 
 
-def _receipt_file(report: CustomerPriceReport, settings: Settings) -> FileResponse:
+def _receipt_file(report: CustomerPriceReport, settings: Settings) -> Response:
     if not report.receipt_image_path:
         raise _not_found("Receipt image")
-    path = resolve_media_path(report.receipt_image_path, settings)
-    if not path.is_file():
+    stored_image = read_media(report.receipt_image_path, settings)
+    if stored_image is None:
         raise _not_found("Receipt image")
-    return FileResponse(path, headers={"Cache-Control": "private, no-store"})
+    return Response(
+        stored_image.content,
+        media_type=stored_image.content_type,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 def _validate_actual_price(value: Decimal) -> Decimal:
@@ -533,8 +545,13 @@ async def create_customer_price_report(
     except IntegrityError as error:
         db.rollback()
         if receipt_path:
-            resolve_media_path(receipt_path, settings).unlink(missing_ok=True)
+            delete_media(receipt_path, settings)
         raise HTTPException(status_code=409, detail="The price report could not be saved") from error
+    except Exception:
+        db.rollback()
+        if receipt_path:
+            delete_media(receipt_path, settings)
+        raise
     db.refresh(report)
     return _customer_report_response(
         report,
@@ -569,7 +586,7 @@ def download_customer_price_report_receipt(
     db: DbSession,
     user: CustomerUser,
     settings: AppSettings,
-) -> FileResponse:
+) -> Response:
     report = db.scalar(
         select(CustomerPriceReport).where(
             CustomerPriceReport.id == report_id,
@@ -892,7 +909,7 @@ def download_admin_price_report_receipt(
     db: DbSession,
     _: GovernmentAdmin,
     settings: AppSettings,
-) -> FileResponse:
+) -> Response:
     report = db.get(CustomerPriceReport, report_id)
     if report is None:
         raise _not_found("Price report")

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import logging
 from datetime import UTC, date, datetime
-from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
@@ -55,9 +54,12 @@ from app.models import (
     User,
 )
 from app.product_images import (
+    delete_media,
     delete_product_image,
     delete_product_image_if_unreferenced,
+    media_exists,
     product_image_exists,
+    read_media,
     read_product_image,
     store_product_image,
 )
@@ -65,7 +67,6 @@ from app.qr_codes import (
     create_product_qr_print_pdf,
     create_verification_token,
     hash_verification_token,
-    resolve_media_path,
     save_qr_image,
 )
 from app.registration_batch_status import (
@@ -159,10 +160,10 @@ def _product_printability_issues(
         if not linked_serials:
             issues.append("serial number is not linked to this active QR identity")
         try:
-            qr_image_path = resolve_media_path(qr_code.image_path, settings)
+            qr_image_exists = media_exists(qr_code.image_path, settings)
         except ValueError:
-            qr_image_path = None
-        if qr_image_path is None or not qr_image_path.is_file():
+            qr_image_exists = False
+        if not qr_image_exists:
             issues.append("stored QR image is missing or invalid")
     return issues
 
@@ -489,10 +490,10 @@ def _product_approval_issues(
         issues.append("stored product QR identity has been revoked")
     else:
         try:
-            qr_image_path = resolve_media_path(qr_code.image_path, settings)
+            qr_image_exists = media_exists(qr_code.image_path, settings)
         except ValueError:
-            qr_image_path = None
-        if qr_image_path is None or not qr_image_path.is_file():
+            qr_image_exists = False
+        if not qr_image_exists:
             issues.append("stored product QR image is missing or invalid")
     inventory_batch = max(product.batches, key=lambda item: item.created_at, default=None)
     if (
@@ -1069,7 +1070,7 @@ def generate_registration_batch_products(
             detail="Generation Count cannot exceed Batch Total Quantity",
         )
 
-    qr_image_paths: list[Path] = []
+    qr_image_paths: list[str] = []
     now = datetime.now(UTC)
     try:
         for _ in range(payload.quantity):
@@ -1099,7 +1100,7 @@ def generate_registration_batch_products(
             db.flush()
             token, token_hash = _new_unique_verification_token(db)
             qr_image_path = save_qr_image(token, product.id, settings)
-            qr_image_paths.append(resolve_media_path(qr_image_path, settings))
+            qr_image_paths.append(qr_image_path)
             inventory_batch = ProductBatch(
                 product_id=product.id,
                 batch_code=batch.batch_number,
@@ -1192,7 +1193,7 @@ def generate_registration_batch_products(
     except IntegrityError as error:
         db.rollback()
         for path in qr_image_paths:
-            path.unlink(missing_ok=True)
+            delete_media(path, settings)
         error_text = str(error.orig).lower()
         if "unique" in error_text or "duplicate" in error_text:
             raise HTTPException(
@@ -1202,7 +1203,7 @@ def generate_registration_batch_products(
     except Exception:
         db.rollback()
         for path in qr_image_paths:
-            path.unlink(missing_ok=True)
+            delete_media(path, settings)
         logger.exception("Batch product generation failed")
         raise
     return _batch_detail_response(db, batch, settings)
@@ -1368,7 +1369,7 @@ async def create_registration_batch(
                     detail=f"A product matching '{name.strip()}' is already registered",
                 )
 
-    saved_paths: list[Path] = []
+    saved_paths: list[str] = []
     stored_image_paths: list[str] = []
     try:
         for upload in uploads:
@@ -1428,7 +1429,7 @@ async def create_registration_batch(
             db.flush()
             token, token_hash = _new_unique_verification_token(db)
             qr_image_path = save_qr_image(token, product.id, settings)
-            saved_paths.append(resolve_media_path(qr_image_path, settings))
+            saved_paths.append(qr_image_path)
             inventory_batch = ProductBatch(
                 product_id=product.id,
                 batch_code=batch.batch_number,
@@ -1520,7 +1521,7 @@ async def create_registration_batch(
     except IntegrityError as error:
         db.rollback()
         for path in saved_paths:
-            path.unlink(missing_ok=True)
+            delete_media(path, settings)
         for image_path in stored_image_paths:
             delete_product_image(image_path, settings)
         error_text = str(error.orig).lower()
@@ -1533,7 +1534,7 @@ async def create_registration_batch(
     except Exception:
         db.rollback()
         for path in saved_paths:
-            path.unlink(missing_ok=True)
+            delete_media(path, settings)
         for image_path in stored_image_paths:
             delete_product_image(image_path, settings)
         logger.exception("Product registration batch failed")
@@ -2101,10 +2102,12 @@ def download_registration_batch_qr_pdf(
     labels = []
     for product in products:
         try:
-            image_path = resolve_media_path(product.qr_code.image_path, settings)
+            stored_image = read_media(product.qr_code.image_path, settings)
         except ValueError:
             fail(409, f"{product.product_code}: stored QR image path is invalid")
-        labels.append((product.serial_number, image_path, product.name))
+        if stored_image is None:
+            fail(409, f"{product.product_code}: stored QR image is missing")
+        labels.append((product.serial_number, stored_image.content, product.name))
     try:
         pdf_content = create_product_qr_print_pdf(
             labels, batch_label_format=True

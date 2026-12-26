@@ -122,12 +122,8 @@ Backend environment variables:
 | `CORS_ORIGINS` | Comma-separated allowed browser origins | Local `.env`, Render |
 | `PUBLIC_VERIFICATION_BASE_URL` | Public frontend URL used in verification links | Local `.env`, Render |
 | `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | Optional authentication policy (defaults are in `app/config.py`) | Backend only |
-| `MEDIA_STORAGE_DIR` | Local development/test image and QR storage path; not durable production image storage | Backend only |
-| `PRODUCT_IMAGE_STORAGE_BACKEND` | `local` for development/tests; `s3` is required in production | Backend only |
-| `PRODUCT_IMAGE_S3_BUCKET` | Private S3-compatible bucket for product and batch sample images | Backend only |
-| `PRODUCT_IMAGE_S3_REGION` | S3-compatible bucket region (defaults to `us-east-1`) | Backend only |
-| `PRODUCT_IMAGE_S3_ENDPOINT_URL` | Optional provider endpoint for S3-compatible services | Backend only |
-| `PRODUCT_IMAGE_S3_ACCESS_KEY_ID`, `PRODUCT_IMAGE_S3_SECRET_ACCESS_KEY` | Optional paired credentials; omit both only when the runtime has an IAM role | Backend secrets |
+| `MEDIA_STORAGE_DIR` | Local development/test media directory; production must use `/var/data` mounted from a Render Persistent Disk | Backend only |
+| `PRODUCT_IMAGE_STORAGE_BACKEND` | Set explicitly to `local`; production validation rejects an omitted or unsupported backend | Backend only |
 | `SMS_PROVIDER`, `SMS_ENABLED`, `SMS_DEFAULT_COUNTRY_CODE`, `SMS_MAX_RECIPIENTS` | Optional SMS behavior | Backend only |
 | `TEXTBEE_API_KEY`, `TEXTBEE_DEVICE_ID`, `TEXTBEE_BASE_URL` | Required only when TextBee SMS is enabled | Backend secrets |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Required only with `SMS_PROVIDER=twilio` | Backend secrets |
@@ -137,26 +133,41 @@ Backend environment variables:
 | `VITE_PUBLIC_BASE_URL` | Optional public frontend URL for local tooling | Local frontend |
 | `HUBIYE_DEV_HTTPS_KEY_FILE`, `HUBIYE_DEV_HTTPS_CERT_FILE` | Optional local HTTPS file paths; not browser variables | Local dev process only |
 
-Development and tests use `MEDIA_STORAGE_DIR` and database-relative image paths.
-Production requires `PRODUCT_IMAGE_STORAGE_BACKEND=s3` and a private
-S3-compatible bucket; the app fails configuration validation rather than
-silently using an ephemeral local filesystem. Product and registration-sample
-image keys remain database-relative and are read through authenticated/public
-application endpoints, so the bucket does not need public access. QR files and
-price-report receipts continue to use their existing local storage behavior.
+Development and tests use `MEDIA_STORAGE_DIR` (defaulting to `backend/storage`)
+and database-relative media keys. Product images, registration batch sample
+images, QR images, and price-report receipt images all use the same local
+storage adapter. The existing relative keys and API URLs are unchanged.
 
-Before switching an existing deployment to object storage, take a database
-backup and preserve the original media directory. Inventory the distinct
-`products.image_path` and `registration_batch_samples.image_path` keys, copy
-each existing product/sample image to the same key in the private bucket, and
-verify every object by content length, checksum, and image content type. Do not
-overwrite a bucket object on a key collision; resolve collisions to a unique
-key and update every referencing row together only after verification. Check
-product and sample references because generated products can share a sample
-image. Change the backend setting only after all referenced objects have been
-verified; retain the old files until reads have been validated and backups and
-rollback are available. No existing image files or database references are
-changed by this implementation.
+Production requires `PRODUCT_IMAGE_STORAGE_BACKEND=local` and
+`MEDIA_STORAGE_DIR=/var/data`. Render must attach a Persistent Disk mounted at
+`/var/data`; application startup fails unless that exact path is mounted and
+writable. The checked-in `render.yaml` does not provision a disk. Determine the
+disk capacity from a complete production media inventory before configuring
+the Render service; do not infer capacity from this checkout's media files.
+The application does not fall back to ephemeral storage when the disk is
+missing or unavailable.
+
+The copy-only migration utility is dry-run by default and does not access a
+database. First prepare an offline text manifest with one expected relative
+media key per line, then inventory and review:
+
+```powershell
+uv run python scripts/migrate_media_to_disk.py `
+  --source-dir <read-only-media-backup> `
+  --destination-dir /var/data `
+  --keys-manifest <offline-key-manifest.txt> `
+  --report <new-report.json>
+```
+
+Only after reviewing missing files, key conflicts, checksums, and capacity,
+repeat the command with `--apply` to copy missing files. Existing destination
+files are never overwritten: matching SHA-256 files are accepted, mismatches
+are reported as conflicts, and missing source keys are reported. Copying is
+idempotent and source files are not changed. Validate all four categories by
+checking uploads, reads, existence checks, deletes, and QR PDF generation in
+staging before switching production traffic. Retain the source backup for
+rollback; restore files by copying them back to the original relative keys
+while keeping the database keys and API URLs unchanged.
 
 `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and `DB_SSL` are an
 optional alternative to `DATABASE_URL`; set all four connection identity fields

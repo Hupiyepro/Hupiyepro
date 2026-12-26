@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ipaddress
+import os
+import posixpath
 import socket
 from functools import lru_cache
 from pathlib import Path
@@ -11,6 +13,8 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
+
+from app.media_storage import is_mounted_path, is_writable_path
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 # The checked-in development environment is the authoritative local configuration.
@@ -151,12 +155,7 @@ class Settings(DatabaseSettings):
     )
     public_verification_base_url: str = "http://localhost:5173"
     media_storage_dir: Path = Path(__file__).resolve().parents[1] / "storage"
-    product_image_storage_backend: Literal["local", "s3"] = "local"
-    product_image_s3_bucket: str | None = None
-    product_image_s3_region: str = "us-east-1"
-    product_image_s3_endpoint_url: str | None = None
-    product_image_s3_access_key_id: SecretStr | None = Field(default=None, repr=False)
-    product_image_s3_secret_access_key: SecretStr | None = Field(default=None, repr=False)
+    product_image_storage_backend: Literal["local"] = "local"
     sms_provider: Literal["disabled", "mock", "twilio", "textbee"] = "disabled"
     sms_enabled: bool = False
     textbee_api_key: SecretStr | None = None
@@ -170,31 +169,33 @@ class Settings(DatabaseSettings):
     max_batch_generation_quantity: int = Field(default=1000, gt=0, le=10000)
 
     @model_validator(mode="after")
-    def validate_sms_provider(self) -> Settings:
-        if self.product_image_storage_backend == "s3" and not (
-            self.product_image_s3_bucket and self.product_image_s3_bucket.strip()
-        ):
-            raise ValueError("PRODUCT_IMAGE_S3_BUCKET is required for S3 product image storage")
-        if self.product_image_storage_backend == "s3" and not self.product_image_s3_region.strip():
-            raise ValueError("PRODUCT_IMAGE_S3_REGION must not be empty")
+    def validate_media_storage(self) -> Settings:
         if self.app_environment == "production":
-            if self.product_image_storage_backend != "s3":
-                raise ValueError("Production requires PRODUCT_IMAGE_STORAGE_BACKEND=s3")
-            access_key = (
-                self.product_image_s3_access_key_id.get_secret_value().strip()
-                if self.product_image_s3_access_key_id
-                else ""
-            )
-            secret_key = (
-                self.product_image_s3_secret_access_key.get_secret_value().strip()
-                if self.product_image_s3_secret_access_key
-                else ""
-            )
-            if bool(access_key) != bool(secret_key):
+            if "product_image_storage_backend" not in self.model_fields_set:
                 raise ValueError(
-                    "Configure both PRODUCT_IMAGE_S3_ACCESS_KEY_ID and "
-                    "PRODUCT_IMAGE_S3_SECRET_ACCESS_KEY, or neither when using an IAM role"
+                    "Production requires PRODUCT_IMAGE_STORAGE_BACKEND=local explicitly set"
                 )
+            if "media_storage_dir" not in self.model_fields_set:
+                raise ValueError(
+                    "Production requires MEDIA_STORAGE_DIR explicitly set to /var/data"
+                )
+            configured_path = os.fspath(self.media_storage_dir).replace("\\", "/")
+            if posixpath.normpath(configured_path) != "/var/data":
+                raise ValueError(
+                    "Production requires MEDIA_STORAGE_DIR=/var/data on a Render Persistent Disk"
+                )
+            if not is_mounted_path(self.media_storage_dir):
+                raise ValueError(
+                    "MEDIA_STORAGE_DIR=/var/data is not a mounted Render Persistent Disk"
+                )
+            if not is_writable_path(self.media_storage_dir):
+                raise ValueError(
+                    "Render Persistent Disk at /var/data must be writable"
+                )
+        return self
+
+    @model_validator(mode="after")
+    def validate_sms_provider(self) -> Settings:
         if self.sms_provider == "mock" and self.app_environment == "production":
             raise ValueError("The mock SMS provider is not allowed in production")
         if self.sms_provider == "twilio" and not all(

@@ -2,39 +2,19 @@ import asyncio
 from io import BytesIO
 
 import pytest
-from botocore.exceptions import ClientError
 from fastapi import HTTPException, UploadFile
 from PIL import Image
 from starlette.datastructures import Headers
 
+from app.media_storage import LocalMediaStorage, content_type_for_media_key
 from app.product_images import (
     delete_product_image,
     product_image_exists,
     read_product_image,
+    store_price_report_receipt,
     store_product_image,
 )
-
-
-class MemoryS3:
-    def __init__(self) -> None:
-        self.objects: dict[str, tuple[bytes, str]] = {}
-
-    def put_object(self, **kwargs):
-        self.objects[kwargs["Key"]] = (kwargs["Body"], kwargs["ContentType"])
-
-    def get_object(self, **kwargs):
-        if kwargs["Key"] not in self.objects:
-            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
-        body, content_type = self.objects[kwargs["Key"]]
-        return {"Body": BytesIO(body), "ContentType": content_type}
-
-    def head_object(self, **kwargs):
-        if kwargs["Key"] not in self.objects:
-            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "HeadObject")
-        return {"ContentLength": len(self.objects[kwargs["Key"]][0])}
-
-    def delete_object(self, **kwargs):
-        self.objects.pop(kwargs["Key"], None)
+from app.qr_codes import save_qr_image
 
 
 def image_upload(*, filename: str = "product.png", content_type: str = "image/png") -> UploadFile:
@@ -47,12 +27,7 @@ def image_upload(*, filename: str = "product.png", content_type: str = "image/pn
     )
 
 
-def test_s3_product_image_upload_read_and_delete(monkeypatch, test_settings) -> None:
-    test_settings.product_image_storage_backend = "s3"
-    test_settings.product_image_s3_bucket = "disposable-test-bucket"
-    storage = MemoryS3()
-    monkeypatch.setattr("app.product_images._s3_client", lambda _settings: storage)
-
+def test_local_product_image_upload_read_and_delete(test_settings) -> None:
     image_key = asyncio.run(store_product_image(image_upload(), test_settings))
     stored_image = read_product_image(image_key, test_settings)
 
@@ -67,6 +42,66 @@ def test_s3_product_image_upload_read_and_delete(monkeypatch, test_settings) -> 
 
     assert not product_image_exists(image_key, test_settings)
     assert read_product_image(image_key, test_settings) is None
+
+
+@pytest.mark.parametrize(
+    ("key", "content", "content_type"),
+    [
+        ("product_images/existing.jpg", b"product", "image/jpeg"),
+        ("qr/existing.png", b"qr", "image/png"),
+        ("price_report_receipts/existing.webp", b"receipt", "image/webp"),
+    ],
+)
+def test_local_adapter_preserves_keys_for_all_media_categories(
+    test_settings, key: str, content: bytes, content_type: str
+) -> None:
+    storage = LocalMediaStorage(test_settings.media_storage_dir)
+    storage.put(key, content, content_type)
+
+    stored = storage.read(key)
+
+    assert storage.path_for(key).relative_to(test_settings.media_storage_dir).as_posix() == key
+    assert stored is not None
+    assert stored.content == content
+    assert stored.content_type == content_type
+    assert storage.exists(key)
+    storage.delete(key)
+    assert not storage.exists(key)
+
+
+def test_qr_generation_uses_the_shared_local_storage(test_settings) -> None:
+    from uuid import uuid4
+
+    key = save_qr_image("test-token", uuid4(), test_settings)
+
+    assert key.startswith("qr/")
+    assert LocalMediaStorage(test_settings.media_storage_dir).exists(key)
+
+
+def test_receipt_upload_uses_the_shared_local_storage(test_settings) -> None:
+    key = asyncio.run(store_price_report_receipt(image_upload(), test_settings))
+
+    assert key.startswith("price_report_receipts/")
+    stored = LocalMediaStorage(test_settings.media_storage_dir).read(key)
+    assert stored is not None
+    assert stored.content_type == content_type_for_media_key(key)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "../outside.png",
+        "product_images/../../outside.png",
+        "qr/not-a-png.jpg",
+        "other/image.png",
+        "product_images\\outside.png",
+    ],
+)
+def test_local_adapter_rejects_invalid_media_keys(test_settings, key: str) -> None:
+    storage = LocalMediaStorage(test_settings.media_storage_dir)
+
+    with pytest.raises(ValueError, match="Media storage key|QR media keys"):
+        storage.path_for(key)
 
 
 @pytest.mark.parametrize(

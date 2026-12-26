@@ -44,7 +44,7 @@ from app.models import (
     SecurityAlert,
     User,
 )
-from app.qr_codes import resolve_media_path
+from app.product_images import delete_media
 from app.security import hash_password
 
 SAMPLE_USERNAME = "sample-data"
@@ -381,7 +381,7 @@ def remove(*, dry_run: bool) -> None:
             return
         db.commit()
     for path in paths:
-        resolve_media_path(path, settings).unlink(missing_ok=True)
+        delete_media(path, settings)
     print("Sample data removed. Categories, regions and cities were kept.")
 
 

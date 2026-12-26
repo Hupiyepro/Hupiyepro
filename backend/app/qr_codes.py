@@ -12,11 +12,13 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from app.config import Settings
+from app.media_storage import LocalMediaStorage
 
 
 def hash_verification_token(token: str) -> str:
@@ -84,9 +86,7 @@ def wrap_centered_label_text(
 
 
 def save_qr_image(token: str, serial_id: UUID, settings: Settings) -> str:
-    relative_path = Path("qr") / f"{serial_id}-{uuid4().hex}.png"
-    destination = settings.media_storage_dir / relative_path
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    relative_path = f"qr/{serial_id}-{uuid4().hex}.png"
     verification_url = (
         f"{settings.public_verification_base_url.rstrip('/')}/verify/{token}"
     )
@@ -98,16 +98,18 @@ def save_qr_image(token: str, serial_id: UUID, settings: Settings) -> str:
     )
     code.add_data(verification_url)
     code.make(fit=True)
-    code.make_image(fill_color="black", back_color="white").save(destination, format="PNG")
-    return relative_path.as_posix()
+    image = BytesIO()
+    code.make_image(fill_color="black", back_color="white").save(image, format="PNG")
+    LocalMediaStorage(settings.media_storage_dir).put(
+        relative_path,
+        image.getvalue(),
+        "image/png",
+    )
+    return relative_path
 
 
 def resolve_media_path(relative_path: str, settings: Settings) -> Path:
-    root = settings.media_storage_dir.resolve()
-    target = (root / relative_path).resolve()
-    if not target.is_relative_to(root):
-        raise ValueError("Invalid media path")
-    return target
+    return LocalMediaStorage(settings.media_storage_dir).path_for(relative_path)
 
 
 def create_label_sheet(image_paths: list[tuple], destination: BinaryIO) -> None:
@@ -130,7 +132,8 @@ def create_label_sheet(image_paths: list[tuple], destination: BinaryIO) -> None:
         product_code = label[3] if len(label) > 3 else ""
         batch_code = label[4] if len(label) > 4 else ""
         generated_at = label[5] if len(label) > 5 else None
-        image = Image(str(path), width=qr_width, height=qr_width)
+        image_source = BytesIO(path) if isinstance(path, bytes) else str(path)
+        image = Image(image_source, width=qr_width, height=qr_width)
         image.hAlign = "CENTER"
         cells.append(
             [
@@ -187,10 +190,15 @@ def create_product_qr_print_pdf(
         raise ValueError("At least one product QR label is required")
 
     serial_numbers = [label[0] for label in labels]
-    image_paths = [Path(label[1]).resolve() for label in labels]
+    image_identities = [
+        hashlib.sha256(label[1]).digest()
+        if isinstance(label[1], bytes)
+        else Path(label[1]).resolve()
+        for label in labels
+    ]
     if len(serial_numbers) != len(set(serial_numbers)):
         raise ValueError("Product QR labels contain duplicate serial numbers")
-    if len(image_paths) != len(set(image_paths)):
+    if len(image_identities) != len(set(image_identities)):
         raise ValueError("Product QR labels contain duplicate QR images")
 
     output = BytesIO()
@@ -205,15 +213,20 @@ def create_product_qr_print_pdf(
     qr_size = 29 * mm if batch_label_format else 42 * mm
 
     for index, label in enumerate(labels):
-        serial_number, image_path = label[:2]
+        serial_number, image_data = label[:2]
         product_name = str(label[2]) if len(label) > 2 else ""
         product_code = str(label[3]) if len(label) > 3 else ""
         batch_code = str(label[4]) if len(label) > 4 else ""
         approval_status = (
             str(label[5]) if include_approval_status and len(label) > 5 else None
         )
-        if not image_path.is_file():
-            raise FileNotFoundError(f"QR image not found for serial {serial_number}")
+        if isinstance(image_data, bytes):
+            image_source = ImageReader(BytesIO(image_data))
+        else:
+            image_path = Path(image_data)
+            if not image_path.is_file():
+                raise FileNotFoundError(f"QR image not found for serial {serial_number}")
+            image_source = str(image_path)
 
         column = index % 3
         row = (index // 3) % 4
@@ -236,7 +249,7 @@ def create_product_qr_print_pdf(
                 fill=0,
             )
         pdf.drawImage(
-            str(image_path),
+            image_source,
             cell_x + (cell_width - qr_size) / 2,
             cell_y + (39 * mm if batch_label_format else 23 * mm),
             width=qr_size,

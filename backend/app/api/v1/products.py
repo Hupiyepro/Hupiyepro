@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime, time, timedelta
 from io import BytesIO
-from pathlib import Path
 from typing import Annotated
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -20,7 +19,6 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -49,8 +47,10 @@ from app.models import (
     User,
 )
 from app.product_images import (
+    delete_media,
     delete_product_image,
     delete_product_image_if_unreferenced,
+    read_media,
     read_product_image,
     store_product_image,
 )
@@ -59,7 +59,6 @@ from app.qr_codes import (
     create_product_qr_print_pdf,
     create_verification_token,
     hash_verification_token,
-    resolve_media_path,
     save_qr_image,
 )
 from app.registration_batch_status import synchronize_registration_batch_status
@@ -787,13 +786,13 @@ async def create_product(
         db.rollback()
         delete_product_image(product_image_path, settings)
         if qr_image_path:
-            resolve_media_path(qr_image_path, settings).unlink(missing_ok=True)
+            delete_media(qr_image_path, settings)
         raise duplicate_error(error, "Generated product identifier") from error
     except Exception:
         db.rollback()
         delete_product_image(product_image_path, settings)
         if qr_image_path:
-            resolve_media_path(qr_image_path, settings).unlink(missing_ok=True)
+            delete_media(qr_image_path, settings)
         raise
     db.refresh(product)
     return product_detail(db, product)
@@ -843,12 +842,12 @@ def generate_product_qr(
     except IntegrityError as error:
         db.rollback()
         if qr_image_path:
-            resolve_media_path(qr_image_path, settings).unlink(missing_ok=True)
+            delete_media(qr_image_path, settings)
         raise duplicate_error(error, "Product QR credential") from error
     except Exception:
         db.rollback()
         if qr_image_path:
-            resolve_media_path(qr_image_path, settings).unlink(missing_ok=True)
+            delete_media(qr_image_path, settings)
         raise
 
     db.expire(product, ["qr_code"])
@@ -1217,7 +1216,7 @@ def create_product_batch(
         inspection_status=payload.inspection_status,
     )
     db.add(batch)
-    saved_paths: list[Path] = []
+    saved_paths: list[str] = []
     serials: list[ProductSerial] = []
     try:
         db.flush()
@@ -1230,7 +1229,7 @@ def create_product_batch(
             )
             token = create_verification_token()
             qr_path = save_qr_image(token, serial_id, settings)
-            saved_paths.append(resolve_media_path(qr_path, settings))
+            saved_paths.append(qr_path)
             serials.append(
                 ProductSerial(
                     id=serial_id,
@@ -1259,12 +1258,12 @@ def create_product_batch(
     except IntegrityError as error:
         db.rollback()
         for path in saved_paths:
-            path.unlink(missing_ok=True)
+            delete_media(path, settings)
         raise duplicate_error(error, "Batch code or package serial") from error
     except Exception:
         db.rollback()
         for path in saved_paths:
-            path.unlink(missing_ok=True)
+            delete_media(path, settings)
         raise
     return ProductBatchResponse(
         id=batch.id,
@@ -1320,14 +1319,14 @@ def generate_missing_batch_serials(
     ) or 0
     missing_count = max(batch.quantity - serial_count, 0)
     if missing_count:
-        saved_paths: list[Path] = []
+        saved_paths: list[str] = []
         serials: list[ProductSerial] = []
         try:
             for _ in range(missing_count):
                 serial_id = uuid4()
                 token = create_verification_token()
                 qr_path = save_qr_image(token, serial_id, settings)
-                saved_paths.append(resolve_media_path(qr_path, settings))
+                saved_paths.append(qr_path)
                 serials.append(
                     ProductSerial(
                         id=serial_id,
@@ -1357,12 +1356,12 @@ def generate_missing_batch_serials(
         except IntegrityError as error:
             db.rollback()
             for path in saved_paths:
-                path.unlink(missing_ok=True)
+                delete_media(path, settings)
             raise duplicate_error(error, "Generated package serial") from error
         except Exception:
             db.rollback()
             for path in saved_paths:
-                path.unlink(missing_ok=True)
+                delete_media(path, settings)
             raise
 
     return BatchListItem(
@@ -1621,14 +1620,14 @@ def download_product_qr_print_pdf(
     labels = []
     for qr_code, product in rows:
         try:
-            image_path = resolve_media_path(qr_code.image_path, settings)
+            stored_image = read_media(qr_code.image_path, settings)
         except ValueError as error:
             raise HTTPException(
                 status_code=409, detail="A product QR image path is invalid."
             ) from error
-        if not image_path.is_file():
+        if stored_image is None:
             raise HTTPException(status_code=404, detail="A registered product QR image is missing.")
-        labels.append((product.serial_number, image_path))
+        labels.append((product.serial_number, stored_image.content))
 
     try:
         pdf_content = create_product_qr_print_pdf(labels)
@@ -1685,16 +1684,18 @@ def download_product_qr_png(
     db: DbSession,
     _: GovernmentAdmin,
     settings: AppSettings,
-) -> FileResponse:
+) -> Response:
     product, qr_code = active_qr_product(db, product_id)
-    path = resolve_media_path(qr_code.image_path, settings)
-    if not path.is_file():
+    stored_image = read_media(qr_code.image_path, settings)
+    if stored_image is None:
         raise not_found("QR image")
-    return FileResponse(
-        path,
-        media_type="image/png",
-        filename=f"{product.serial_number}.png",
-        headers={"Cache-Control": "private, no-store"},
+    return Response(
+        stored_image.content,
+        media_type=stored_image.content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{product.serial_number}.png"',
+            "Cache-Control": "private, no-store",
+        },
     )
 
 
@@ -1741,18 +1742,20 @@ def download_qr_png(
     db: DbSession,
     _: GovernmentAdmin,
     settings: AppSettings,
-) -> FileResponse:
+) -> Response:
     serial = active_qr_serial(db, serial_id)
     if not serial.qr_image_path:
         raise not_found("QR image")
-    path = resolve_media_path(serial.qr_image_path, settings)
-    if not path.is_file():
+    stored_image = read_media(serial.qr_image_path, settings)
+    if stored_image is None:
         raise not_found("QR image")
-    return FileResponse(
-        path,
-        media_type="image/png",
-        filename=f"{serial.serial_number}.png",
-        headers={"Cache-Control": "private, no-store"},
+    return Response(
+        stored_image.content,
+        media_type=stored_image.content_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{serial.serial_number}.png"',
+            "Cache-Control": "private, no-store",
+        },
     )
 
 
@@ -1768,9 +1771,8 @@ def download_qr_label_sheet(
         raise not_found("Product")
     if product.approval_status != "APPROVED" or not product.is_active:
         raise HTTPException(status_code=409, detail="QR labels require an active approved product")
-    serial_labels = [
-        (serial_number, resolve_media_path(path, settings), product.name, product.product_code, batch_code)
-        for serial_number, path, batch_code in db.execute(
+    serial_labels = []
+    for serial_number, path, batch_code in db.execute(
             select(ProductSerial.serial_number, ProductSerial.qr_image_path, ProductBatch.batch_code)
             .join(ProductBatch, ProductBatch.id == ProductSerial.batch_id)
             .where(
@@ -1779,9 +1781,17 @@ def download_qr_label_sheet(
                 ProductSerial.qr_image_path.is_not(None),
             )
             .order_by(ProductSerial.serial_number)
-        )
-        if path
-    ]
+        ):
+        if not path:
+            continue
+        try:
+            stored_image = read_media(path, settings)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail="A serial QR image path is invalid") from error
+        if stored_image is not None:
+            serial_labels.append(
+                (serial_number, stored_image.content, product.name, product.product_code, batch_code)
+            )
     product_qr = db.scalar(
         select(ProductQrCode).where(
             ProductQrCode.product_id == product.id,
@@ -1789,15 +1799,17 @@ def download_qr_label_sheet(
             ProductQrCode.qr_revoked_at.is_(None),
         )
     )
-    serial_labels = [label for label in serial_labels if label[1].is_file()]
     if product_qr:
-        image_path = resolve_media_path(product_qr.image_path, settings)
-        if image_path.is_file():
+        try:
+            stored_image = read_media(product_qr.image_path, settings)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail="The product QR image path is invalid") from error
+        if stored_image is not None:
             serial_labels.insert(
                 0,
                 (
                     product.serial_number,
-                    image_path,
+                    stored_image.content,
                     product.name,
                     product.product_code,
                     "—",
@@ -1862,9 +1874,12 @@ def export_qr_labels(
         if serial_id in seen:
             continue
         seen.add(serial_id)
-        image_path = resolve_media_path(path, settings)
-        if image_path.is_file():
-            labels.append((serial_number, image_path, name, code, batch_code, generated_at))
+        try:
+            stored_image = read_media(path, settings)
+        except ValueError as error:
+            raise HTTPException(status_code=409, detail="A serial QR image path is invalid") from error
+        if stored_image is not None:
+            labels.append((serial_number, stored_image.content, name, code, batch_code, generated_at))
     if not labels:
         raise HTTPException(status_code=404, detail="No QR labels match the selected filters")
     output = BytesIO()

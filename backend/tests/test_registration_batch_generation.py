@@ -70,7 +70,7 @@ def create_sample_batch(
     category_id,
     manufacturer_id,
     batch_number=None,
-    total_quantity=None,
+    total_quantity=1,
 ):
     batch_number = batch_number or f"GEN-{uuid4().hex[:10]}"
     importer_response = client.post(
@@ -131,7 +131,7 @@ def generation_sequences(monkeypatch):
     return values
 
 
-@pytest.mark.parametrize("quantity", [1, 10, 100])
+@pytest.mark.parametrize("quantity", [1, 10, 100, 1000])
 def test_master_sample_generates_independent_inheriting_products(
     client,
     db_session,
@@ -142,13 +142,13 @@ def test_master_sample_generates_independent_inheriting_products(
     headers = create_admin(client, db_session)
     category_id, manufacturer_id = create_catalog_records(client, headers)
     draft_response, sample_values = create_sample_batch(
-        client, headers, category_id, manufacturer_id
+        client, headers, category_id, manufacturer_id, total_quantity=quantity
     )
 
     assert draft_response.status_code == 201, draft_response.text
     draft = draft_response.json()
     assert draft["status"] == "DRAFT"
-    assert draft["total_quantity"] == 0
+    assert draft["total_quantity"] == quantity
     assert draft["generated_products"] == 0
     assert draft["master_sample"]["name"] == sample_values["name"]
     sample_image = client.get(
@@ -284,6 +284,12 @@ def test_batch_generation_rejects_invalid_quantity_missing_image_and_duplicate_n
         json={"quantity": 3},
     )
     assert over_configured_limit.status_code == 422
+    over_batch_capacity = client.post(
+        f"/api/v1/admin/product-registration-batches/{batch_id}/generate",
+        headers=headers,
+        json={"quantity": 2},
+    )
+    assert over_batch_capacity.status_code == 422
 
     duplicate, _ = create_sample_batch(
         client, headers, category_id, manufacturer_id, "gen-duplicate"
@@ -315,7 +321,7 @@ def test_batch_generation_rejects_invalid_quantity_missing_image_and_duplicate_n
     assert missing_image.status_code == 422
 
 
-def test_master_sample_importer_quality_and_requested_quantity_are_persisted(
+def test_master_sample_importer_quality_and_generation_count_are_independent(
     client, db_session, generation_sequences
 ):
     headers = create_admin(client, db_session)
@@ -362,18 +368,21 @@ def test_master_sample_importer_quality_and_requested_quantity_are_persisted(
     assert sample_response["product_quality"] == "high"
     assert sample_update.json()["importer_name"] == importer.name
 
-    mismatched_quantity = client.post(
+    generated = client.post(
         f"/api/v1/admin/product-registration-batches/{batch_id}/generate",
         headers=headers,
         json={"quantity": 1},
     )
-    assert mismatched_quantity.status_code == 422
-    generated = client.post(
+    assert generated.status_code == 200, generated.text
+    assert generated.json()["total_quantity"] == 2
+    assert generated.json()["generated_products"] == 1
+    assert len(generated.json()["products"]) == 1
+    duplicate_generation = client.post(
         f"/api/v1/admin/product-registration-batches/{batch_id}/generate",
         headers=headers,
         json={"quantity": 2},
     )
-    assert generated.status_code == 200, generated.text
+    assert duplicate_generation.status_code == 409
     assert all(product["product_quality"] == "high" for product in generated.json()["products"])
     assert {
         product.importer_id
@@ -452,7 +461,7 @@ def test_master_sample_rejects_invalid_or_inactive_importer(
     assert inactive_importer.status_code == 422
 
 
-def test_sample_create_requires_a_registered_importer_and_positive_quantity(
+def test_sample_create_requires_importer_and_quantity_and_separates_payloads(
     client, db_session
 ):
     headers = create_admin(client, db_session)
@@ -461,6 +470,8 @@ def test_sample_create_requires_a_registered_importer_and_positive_quantity(
         client, headers, category_id, manufacturer_id
     )
     importer_name = draft.json()["importer_name"]
+    assert draft.json()["total_quantity"] == 1
+    assert "total_quantity" not in sample_values
 
     for selected_importer in (None, str(uuid4())):
         sample_payload = dict(sample_values)
@@ -551,6 +562,46 @@ def test_sample_create_requires_a_registered_importer_and_positive_quantity(
         )
         assert response.status_code == 422
 
+    missing_batch_quantity = client.post(
+        "/api/v1/admin/product-registration-batches/sample",
+        headers=headers,
+        data={
+            "batch_json": json.dumps(
+                {
+                    "batch_number": f"GEN-QUANTITY-MISSING-{uuid4().hex[:8]}",
+                    "category_id": category_id,
+                    "manufacturer_id": manufacturer_id,
+                    "registration_date": "2026-12-01",
+                }
+            ),
+            "master_sample_json": json.dumps(sample_values),
+        },
+        files={"sample_image": ("sample.png", image_bytes(), "image/png")},
+    )
+    assert missing_batch_quantity.status_code == 422
+
+    misplaced_quantity = client.post(
+        "/api/v1/admin/product-registration-batches/sample",
+        headers=headers,
+        data={
+            "batch_json": json.dumps(
+                {
+                    "batch_number": f"GEN-QUANTITY-MISPLACED-{uuid4().hex[:8]}",
+                    "category_id": category_id,
+                    "manufacturer_id": manufacturer_id,
+                    "registration_date": "2026-12-01",
+                    "total_quantity": 1,
+                }
+            ),
+            "master_sample_json": json.dumps(
+                {**sample_values, "total_quantity": 1}
+            ),
+        },
+        files={"sample_image": ("sample.png", image_bytes(), "image/png")},
+    )
+    assert misplaced_quantity.status_code == 422
+    assert "total_quantity" in misplaced_quantity.text
+
 
 def test_batch_generation_rolls_back_all_products_on_qr_failure(
     client,
@@ -561,7 +612,9 @@ def test_batch_generation_rolls_back_all_products_on_qr_failure(
 ):
     headers = create_admin(client, db_session)
     category_id, manufacturer_id = create_catalog_records(client, headers)
-    draft, _ = create_sample_batch(client, headers, category_id, manufacturer_id)
+    draft, _ = create_sample_batch(
+        client, headers, category_id, manufacturer_id, total_quantity=3
+    )
     batch_id = UUID(draft.json()["id"])
     real_save_qr = __import__(
         "app.api.v1.registration_batches", fromlist=["save_qr_image"]
@@ -588,7 +641,7 @@ def test_batch_generation_rolls_back_all_products_on_qr_failure(
     batch = db_session.get(RegistrationBatch, batch_id)
     assert batch is not None
     assert batch.status == "DRAFT"
-    assert batch.total_quantity == 0
+    assert batch.total_quantity == 3
     assert db_session.scalar(
         select(Product.id).where(Product.registration_batch_id == batch_id)
     ) is None
@@ -616,7 +669,9 @@ def test_generated_qr_and_serial_resolve_to_their_own_products(
         "app.api.v1.registration_batches.create_verification_token",
         lambda: next(tokens),
     )
-    draft, _ = create_sample_batch(client, headers, category_id, manufacturer_id)
+    draft, _ = create_sample_batch(
+        client, headers, category_id, manufacturer_id, total_quantity=2
+    )
     batch_id = draft.json()["id"]
     generated = client.post(
         f"/api/v1/admin/product-registration-batches/{batch_id}/generate",

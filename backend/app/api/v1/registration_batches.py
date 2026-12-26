@@ -85,6 +85,7 @@ from app.schemas import (
     RegistrationBatchProductResponse,
     RegistrationBatchRejectRequest,
     RegistrationBatchResponse,
+    RegistrationBatchSampleCreateInput,
     RegistrationBatchSelectedApprovalRequest,
     RegistrationBatchUpdate,
 )
@@ -706,10 +707,10 @@ def get_batch_generation_limits(
 
 def _parse_sample_input(
     batch_json: str, master_sample_json: str
-) -> tuple[RegistrationBatchInput, RegistrationBatchMasterSampleInput]:
+) -> tuple[RegistrationBatchSampleCreateInput, RegistrationBatchMasterSampleInput]:
     try:
         return (
-            RegistrationBatchInput.model_validate_json(batch_json),
+            RegistrationBatchSampleCreateInput.model_validate_json(batch_json),
             RegistrationBatchMasterSampleInput.model_validate_json(master_sample_json),
         )
     except ValidationError as error:
@@ -776,7 +777,7 @@ async def create_registration_batch_sample(
             category_id=batch_input.category_id,
             manufacturer_id=batch_input.manufacturer_id,
             registration_date=batch_input.registration_date,
-            total_quantity=batch_input.total_quantity or 0,
+            total_quantity=batch_input.total_quantity,
             notes=batch_input.notes or None,
             status="DRAFT",
             created_by_user_id=actor.id,
@@ -971,16 +972,20 @@ def generate_registration_batch_products(
         select(Product.id).where(Product.registration_batch_id == batch.id).limit(1)
     ):
         raise HTTPException(status_code=409, detail="Products have already been generated")
-    if batch.total_quantity and payload.quantity != batch.total_quantity:
+    if batch.total_quantity <= 0:
         raise HTTPException(
             status_code=422,
-            detail="Generation quantity must match the quantity saved with this batch",
+            detail="Save a positive Batch Total Quantity before generation",
+        )
+    if payload.quantity > batch.total_quantity:
+        raise HTTPException(
+            status_code=422,
+            detail="Generation Count cannot exceed Batch Total Quantity",
         )
 
     qr_image_paths: list[Path] = []
     now = datetime.now(UTC)
     try:
-        batch.total_quantity = payload.quantity
         for _ in range(payload.quantity):
             product_number = next_product_sequence_value(db, "product_code_seq")
             serial_number = _next_unique_serial(db)

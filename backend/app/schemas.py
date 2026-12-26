@@ -710,6 +710,10 @@ class RegistrationBatchInput(BaseModel):
         return self
 
 
+class RegistrationBatchSampleCreateInput(RegistrationBatchInput):
+    total_quantity: int = Field(gt=0)
+
+
 class RegistrationBatchMasterSampleInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

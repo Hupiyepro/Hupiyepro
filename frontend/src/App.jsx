@@ -64,9 +64,7 @@ const navigation = [
   { id: 'categories', label: 'Categories', icon: Factory, enabled: true },
   { id: 'manufacturers', label: 'Manufacturers', icon: Users, enabled: true },
   { id: 'importers', label: 'Importers', icon: Users, enabled: true },
-  {id: 'customers', label: 'Registered customers', icon: Users, enabled: true},
-  {id: 'staff', label: 'Government users', icon: ShieldCheck, enabled: true},
-  {id: 'roles', label: 'Roles & permissions', icon: LockKeyhole, enabled: true},
+  { id: 'roles', label: 'Roles & Permissions', icon: LockKeyhole, enabled: true },
   { id: 'locations', label: 'Locations', icon: MapPin, enabled: true },
   { id: 'batches', label: 'Product batches', icon: CalendarClock, enabled: true },
   { id: 'batchRegistration', label: 'Batch Registration', icon: ClipboardList, enabled: true },
@@ -94,9 +92,6 @@ const navigationPermissions = {
   categories: 'product_management.view',
   manufacturers: 'product_management.view',
   importers: 'product_management.view',
-  customers: 'customer_management.view',
-  staff: 'user_management.view',
-  roles: 'role_management.manage',
   locations: 'system_settings.view',
   batches: 'batch_management.view',
   batchRegistration: 'batch_management.create',
@@ -117,7 +112,14 @@ const navigationPermissions = {
 }
 
 function hasNavigationPermission(profile, page) {
-  if (page === 'roles' && !profile?.is_super_admin) return false
+  if (page === 'roles') {
+    return Boolean(
+      profile?.is_super_admin
+      || profile?.permissions?.some((permission) =>
+        ['customer_management.view', 'user_management.view'].includes(permission),
+      ),
+    )
+  }
   if (profile?.is_super_admin) return true
   const permission = navigationPermissions[page]
   return !permission || profile?.permissions?.includes(permission)
@@ -907,12 +909,11 @@ function GovernmentApp() {
                 setSession={setSession}
                 topbarSearch={search}
               />
-            ) : ['customers', 'staff', 'roles'].includes(activePage) ? (
+            ) : activePage === 'roles' ? (
               <UserManagement
                 apiRequest={apiRequest}
                 key={activePage}
                 onSearchChange={setSearch}
-                page={activePage}
                 profile={profile}
                 session={session}
                 setSession={setSession}

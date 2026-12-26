@@ -51,11 +51,8 @@ function newEntry(batch) {
     description: '',
     manufacturing_date: '',
     expiry_date: '',
-    quality_information: '',
     max_allowed_selling_price: '',
     currency: 'SOS',
-    allowed_restrictions: '',
-    product_references: '',
     image_file: null,
   }
 }
@@ -245,9 +242,6 @@ function ProductEntry({ row, index, entries, candidates, categories, manufacture
             <Field label="Expiry date"><input min={row.manufacturing_date || undefined} onChange={(event) => onChange(row.key, { expiry_date: event.target.value })} type="date" value={row.expiry_date} /></Field>
             <Field label="Maximum allowed selling price"><input min="0.01" onChange={(event) => onChange(row.key, { max_allowed_selling_price: event.target.value })} step="0.01" type="number" value={row.max_allowed_selling_price} /></Field>
             <Field label="Currency"><input maxLength={3} minLength={3} onChange={(event) => onChange(row.key, { currency: event.target.value.toUpperCase() })} value={row.currency} /></Field>
-            <Field label="Quality information"><input maxLength={10000} onChange={(event) => onChange(row.key, { quality_information: event.target.value })} value={row.quality_information} /></Field>
-            <Field label="Allowed users / restrictions"><input maxLength={10000} onChange={(event) => onChange(row.key, { allowed_restrictions: event.target.value })} value={row.allowed_restrictions} /></Field>
-            <Field label="References"><input maxLength={10000} onChange={(event) => onChange(row.key, { product_references: event.target.value })} value={row.product_references} /></Field>
             <Field label="Product image *" wide>
               <input accept="image/jpeg,image/png,image/webp" onChange={(event) => onChange(row.key, { image_file: event.target.files?.[0] ?? null })} required type="file" />
               <small>Required. JPEG, PNG or WebP; maximum 5 MB.</small>
@@ -329,11 +323,8 @@ function BatchMasterRegistration({
     manufacturing_date: '',
     expiry_date: '',
     product_quality: '',
-    quality_information: '',
     max_allowed_selling_price: '',
     currency: 'SOS',
-    allowed_restrictions: '',
-    product_references: '',
   })
   const [imageFile, setImageFile] = useState(null)
   const [savedBatch, setSavedBatch] = useState(null)
@@ -393,13 +384,10 @@ function BatchMasterRegistration({
           manufacturing_date: saved.master_sample.manufacturing_date || '',
           expiry_date: saved.master_sample.expiry_date || '',
           product_quality: saved.master_sample.product_quality || '',
-          quality_information: saved.master_sample.quality_information || '',
           max_allowed_selling_price: saved.master_sample.max_allowed_selling_price || '',
           currency: saved.master_sample.currency,
-          allowed_restrictions: saved.master_sample.allowed_restrictions || '',
-          product_references: saved.master_sample.product_references || '',
         })
-        setSampleSaved(true)
+        setSampleSaved(Boolean(saved.master_sample.product_quality && saved.master_sample.importer_id))
       } catch (requestError) {
         if (active) setError(requestError.message)
       }
@@ -440,9 +428,11 @@ function BatchMasterRegistration({
   }
 
   function batchPayload() {
+    const selectedImporter = importers.find((item) => item.id === sample.importer_id)
     return {
       batch_number: batch.batch_number.trim(),
       name: batch.name.trim() || null,
+      importer_name: selectedImporter?.name ?? null,
       submitted_by_user_id: batch.submitted_by_user_id || null,
       category_id: batch.category_id,
       manufacturer_id: batch.manufacturer_id,
@@ -463,11 +453,8 @@ function BatchMasterRegistration({
       manufacturing_date: sample.manufacturing_date || null,
       expiry_date: sample.expiry_date || null,
       product_quality: sample.product_quality || null,
-      quality_information: sample.quality_information.trim() || null,
       max_allowed_selling_price: sample.max_allowed_selling_price || null,
       currency: sample.currency.trim().toUpperCase() || 'SOS',
-      allowed_restrictions: sample.allowed_restrictions.trim() || null,
-      product_references: sample.product_references.trim() || null,
     }
   }
 
@@ -486,6 +473,18 @@ function BatchMasterRegistration({
     }
     if (!sample.importer_id) {
       setError('Select an active importer for the master sample.')
+      return
+    }
+    if (!sample.product_quality) {
+      setError('Select a product quality for the master sample.')
+      return
+    }
+    const selectedImporter = importers.find((item) => item.id === sample.importer_id)
+    if (
+      !selectedImporter
+      || (!selectedImporter.is_active && savedBatch?.master_sample?.importer_id !== sample.importer_id)
+    ) {
+      setError('Select an active registered importer.')
       return
     }
     const body = new FormData()
@@ -601,7 +600,7 @@ function BatchMasterRegistration({
             <Field label="Product name *"><input disabled={generated} maxLength={180} onChange={(event) => updateSample('name', event.target.value)} required value={sample.name} /></Field>
             <Field label="Brand *"><input disabled={generated} maxLength={120} onChange={(event) => updateSample('brand', event.target.value)} required value={sample.brand} /></Field>
             <Field label="Product category *"><select disabled={generated} onChange={(event) => updateBatch('category_id', event.target.value)} required value={batch.category_id}><option value="">Select category</option>{categories.filter((item) => item.is_active || item.id === batch.category_id).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_active ? '' : ' (Inactive)'}</option>)}</select></Field>
-            <Field label="Product quality"><select disabled={generated} onChange={(event) => updateSample('product_quality', event.target.value)} value={sample.product_quality}><option value="">Select quality</option>{productQualityOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field>
+            <Field label="Quality Selection *"><select disabled={generated} onChange={(event) => updateSample('product_quality', event.target.value)} required value={sample.product_quality}><option value="">Select quality</option>{productQualityOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field>
             <Field label="Product image *" wide>
               <input accept="image/jpeg,image/png,image/webp" disabled={generated} onChange={(event) => { setImageFile(event.target.files?.[0] ?? null); setSampleSaved(false) }} required={!savedBatch} type="file" />
               <small>Required. JPEG, PNG or WebP; maximum 5 MB.</small>
@@ -610,7 +609,7 @@ function BatchMasterRegistration({
           <h3 className="bp-subheading">Source & supply</h3>
           <div className="bp-form-grid">
             <Field label="Manufacturer *"><select disabled={generated} onChange={(event) => updateBatch('manufacturer_id', event.target.value)} required value={batch.manufacturer_id}><option value="">Select manufacturer</option>{manufacturers.filter((item) => item.is_active || item.id === batch.manufacturer_id).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_active ? '' : ' (Inactive)'}</option>)}</select></Field>
-            <Field label="Importer *"><select disabled={generated} onChange={(event) => updateSample('importer_id', event.target.value)} required value={sample.importer_id}><option value="">Select importer</option>{importers.filter((item) => item.is_active || item.id === sample.importer_id).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_active ? '' : ' (Inactive)'}</option>)}</select></Field>
+            <Field label="Importer Name *"><select disabled={generated} onChange={(event) => updateSample('importer_id', event.target.value)} required value={sample.importer_id}><option value="">Select importer</option>{importers.filter((item) => item.is_active || item.id === sample.importer_id).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_active ? '' : ' (Inactive)'}</option>)}</select></Field>
             <Field label="Country of origin *"><input disabled={generated} maxLength={120} minLength={2} onChange={(event) => updateSample('country_of_origin', event.target.value)} required value={sample.country_of_origin} /></Field>
           </div>
           <h3 className="bp-subheading">Extra information</h3>
@@ -620,9 +619,6 @@ function BatchMasterRegistration({
             <Field label="Expiry date"><input disabled={generated} min={sample.manufacturing_date || undefined} onChange={(event) => updateSample('expiry_date', event.target.value)} type="date" value={sample.expiry_date} /></Field>
             <Field label="Maximum selling price"><input disabled={generated} min="0.01" onChange={(event) => updateSample('max_allowed_selling_price', event.target.value)} step="0.01" type="number" value={sample.max_allowed_selling_price} /></Field>
             <Field label="Currency (3-letter code)"><input disabled={generated} maxLength={3} minLength={3} onChange={(event) => updateSample('currency', event.target.value.toUpperCase())} value={sample.currency} /></Field>
-            <Field label="Quality information"><input disabled={generated} maxLength={10000} onChange={(event) => updateSample('quality_information', event.target.value)} value={sample.quality_information} /></Field>
-            <Field label="Allowed users / restrictions"><input disabled={generated} maxLength={10000} onChange={(event) => updateSample('allowed_restrictions', event.target.value)} value={sample.allowed_restrictions} /></Field>
-            <Field label="References"><input disabled={generated} maxLength={10000} onChange={(event) => updateSample('product_references', event.target.value)} value={sample.product_references} /></Field>
           </div>
         </section>
 
@@ -631,7 +627,7 @@ function BatchMasterRegistration({
           {imagePreview && <img alt={`Master sample preview: ${sample.name || 'product'}`} className="bp-image-preview" src={imagePreview} />}
           <div className="bp-sample-preview">
             <div><small>PRODUCT PREVIEW</small><h3>{sample.name || 'Product name'}</h3><span>{sample.brand || 'Brand'} · {batch.batch_number || 'Batch number'}</span><p>{sample.description || 'Product description preview'}</p></div>
-            <dl><div><dt>Manufacturer</dt><dd>{manufacturers.find((item) => item.id === batch.manufacturer_id)?.name || 'Not selected'}</dd></div><div><dt>Category</dt><dd>{categories.find((item) => item.id === batch.category_id)?.name || 'Not selected'}</dd></div><div><dt>Importer</dt><dd>{importers.find((item) => item.id === sample.importer_id)?.name || 'Not selected'}</dd></div><div><dt>Country</dt><dd>{sample.country_of_origin || 'Not set'}</dd></div><div><dt>Product quality</dt><dd>{productQualityLabels[sample.product_quality] || 'Not specified'}</dd></div><div><dt>Maximum price</dt><dd>{sample.max_allowed_selling_price ? `${sample.currency} ${sample.max_allowed_selling_price}` : 'Not set'}</dd></div><div><dt>Manufactured</dt><dd>{formatDate(sample.manufacturing_date)}</dd></div><div><dt>Expires</dt><dd>{formatDate(sample.expiry_date)}</dd></div><div><dt>Quality information</dt><dd>{sample.quality_information || 'Not set'}</dd></div><div><dt>Restrictions</dt><dd>{sample.allowed_restrictions || 'None specified'}</dd></div><div><dt>References</dt><dd>{sample.product_references || 'None specified'}</dd></div></dl>
+            <dl><div><dt>Manufacturer</dt><dd>{manufacturers.find((item) => item.id === batch.manufacturer_id)?.name || 'Not selected'}</dd></div><div><dt>Category</dt><dd>{categories.find((item) => item.id === batch.category_id)?.name || 'Not selected'}</dd></div><div><dt>Importer</dt><dd>{importers.find((item) => item.id === sample.importer_id)?.name || 'Not selected'}</dd></div><div><dt>Country</dt><dd>{sample.country_of_origin || 'Not set'}</dd></div><div><dt>Quality Selection</dt><dd>{productQualityLabels[sample.product_quality] || 'Not selected'}</dd></div><div><dt>Maximum price</dt><dd>{sample.max_allowed_selling_price ? `${sample.currency} ${sample.max_allowed_selling_price}` : 'Not set'}</dd></div><div><dt>Manufactured</dt><dd>{formatDate(sample.manufacturing_date)}</dd></div><div><dt>Expires</dt><dd>{formatDate(sample.expiry_date)}</dd></div></dl>
           </div>
           {!generated && (
             <div className="bp-submit-row">
@@ -899,11 +895,8 @@ export default function BatchProductWorkflow({
         description: entry.description.trim() || null,
         manufacturing_date: entry.manufacturing_date || null,
         expiry_date: entry.expiry_date || null,
-        quality_information: entry.quality_information.trim() || null,
         max_allowed_selling_price: entry.max_allowed_selling_price || null,
         currency: entry.currency.trim().toUpperCase() || 'SOS',
-        allowed_restrictions: entry.allowed_restrictions.trim() || null,
-        product_references: entry.product_references.trim() || null,
       }
     })
     const body = new FormData()

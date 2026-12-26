@@ -314,6 +314,87 @@ def test_product_quality_information_is_saved_and_returned(
     assert invalid_quality.status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("weight", "expected"),
+    [
+        ("25 kg", "25 kg"),
+        ("250 g", "250 g"),
+        ("500 mg", "500 mg"),
+        ("2 l", "2 L"),
+        ("750 ml", "750 ml"),
+    ],
+)
+def test_product_net_weight_accepts_positive_supported_units(
+    client, db_session, product_sequence_values, weight, expected
+) -> None:
+    headers = create_admin(client, db_session)
+    product = create_product(client, headers, net_weight=weight)
+
+    assert product["net_weight"] == expected
+
+
+def test_product_net_weight_rejects_nonpositive_or_unsupported_values(
+    client, db_session, product_sequence_values
+) -> None:
+    headers = create_admin(client, db_session)
+    product = create_product(client, headers, net_weight="25 kg")
+
+    for invalid_weight in ("0 kg", "-1 g", "2 lb", "text"):
+        response = client.patch(
+            f"/api/v1/admin/products/{product['id']}",
+            headers=headers,
+            json={"net_weight": invalid_weight},
+        )
+        assert response.status_code == 422
+
+
+def test_product_registration_rejects_nonpositive_net_weight(
+    client, db_session, product_sequence_values
+) -> None:
+    headers = create_admin(client, db_session)
+    existing = create_product(client, headers)
+    image = BytesIO()
+    Image.new("RGB", (4, 4), color="white").save(image, format="PNG")
+
+    response = client.post(
+        "/api/v1/admin/products",
+        headers=headers,
+        data={
+            "name": "Invalid weight product",
+            "brand": "Test brand",
+            "category_id": existing["category"]["id"],
+            "manufacturer_id": existing["manufacturer"]["id"],
+            "country_of_origin": "Test country",
+            "net_weight": "0 g",
+        },
+        files={"file": ("product.png", image.getvalue(), "image/png")},
+    )
+
+    assert response.status_code == 422
+
+
+def test_product_edit_without_packaging_field_preserves_legacy_values(
+    client, db_session, product_sequence_values
+) -> None:
+    headers = create_admin(client, db_session)
+    product = create_product(
+        client,
+        headers,
+        net_weight="25 kg",
+        packaging_information="Legacy packaging details",
+    )
+
+    updated = client.patch(
+        f"/api/v1/admin/products/{product['id']}",
+        headers=headers,
+        json={"name": "Edited without changing weight or packaging"},
+    )
+
+    assert updated.status_code == 200
+    assert updated.json()["net_weight"] == "25 kg"
+    assert updated.json()["packaging_information"] == "Legacy packaging details"
+
+
 @pytest.mark.parametrize("quality", ["premium", "high", "standard", "low", "poor"])
 def test_product_quality_accepts_only_the_five_catalog_values(
     client, db_session, product_sequence_values, quality

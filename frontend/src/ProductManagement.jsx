@@ -81,6 +81,18 @@ const inspectionStatusOptions = [
   ['PASSED', 'Passed'],
   ['FAILED', 'Failed'],
 ]
+const netWeightUnits = ['kg', 'g', 'mg', 'L', 'ml']
+
+function parseNetWeight(value) {
+  const match = /^\s*((?:\d+(?:\.\d+)?|\.\d+))\s*(kg|g|mg|l|ml)\s*$/i.exec(value || '')
+  if (!match) return { amount: '', unit: 'kg', isStructured: false }
+  const rawUnit = match[2].toLowerCase()
+  return {
+    amount: match[1],
+    unit: rawUnit === 'l' ? 'L' : rawUnit,
+    isStructured: true,
+  }
+}
 
 function ProductStatus({ status }) {
   return <span className={`pm-status pm-status-${statusClass[status] ?? 'draft'}`}>{status?.replaceAll('_', ' ')}</span>
@@ -141,6 +153,7 @@ function Field({ label, children, className = '' }) {
 }
 
 function ProductForm({ initial, categories, manufacturers, importers, busy, onCancel, onSubmit }) {
+  const initialWeight = parseNetWeight(initial?.net_weight)
   const [values, setValues] = useState({
     name: initial?.name ?? '',
     brand: initial?.brand ?? '',
@@ -151,9 +164,11 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
     description: initial?.description ?? '',
     quality_information: initial?.quality_information ?? '',
     product_quality: initial?.product_quality ?? '',
-    net_weight: initial?.net_weight ?? '',
-    packaging_information: initial?.packaging_information ?? '',
   })
+  const [netWeightAmount, setNetWeightAmount] = useState(initialWeight.amount)
+  const [netWeightUnit, setNetWeightUnit] = useState(initialWeight.unit)
+  const [netWeightEdited, setNetWeightEdited] = useState(false)
+  const [netWeightError, setNetWeightError] = useState('')
   const [imageFile, setImageFile] = useState(null)
   const imagePreview = useMemo(
     () => imageFile ? URL.createObjectURL(imageFile) : null,
@@ -183,14 +198,26 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
       className="pm-form-grid"
       onSubmit={(event) => {
         event.preventDefault()
+        const amount = netWeightAmount.trim()
+        let netWeight
+        if (initial && !netWeightEdited) {
+          netWeight = undefined
+        } else if (!amount) {
+          netWeight = null
+        } else if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+          setNetWeightError('Net Weight must be a number greater than zero.')
+          return
+        } else {
+          netWeight = `${amount} ${netWeightUnit}`
+        }
+        setNetWeightError('')
         onSubmit({
           ...values,
           importer_id: values.importer_id || null,
           description: values.description || null,
           quality_information: values.quality_information.trim() || null,
           product_quality: values.product_quality || null,
-          net_weight: values.net_weight.trim() || null,
-          packaging_information: values.packaging_information.trim() || null,
+          net_weight: netWeight,
           image_file: imageFile,
         })
       }}
@@ -243,11 +270,34 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
           ))}
         </select>
       </Field>
-      <Field label="Net weight">
-        <input maxLength={80} onChange={(event) => change('net_weight', event.target.value)} placeholder="e.g. 250 g" value={values.net_weight} />
+      <Field label="Net Weight">
+        <input
+          min="0"
+          onChange={(event) => {
+            setNetWeightAmount(event.target.value)
+            setNetWeightEdited(true)
+            setNetWeightError('')
+          }}
+          step="any"
+          type="number"
+          value={netWeightAmount}
+        />
+        {initial?.net_weight && !initialWeight.isStructured && !netWeightEdited && (
+          <small className="pm-form-hint">Saved value: {initial.net_weight}. Enter a new value only to replace it.</small>
+        )}
+        {netWeightError && <small className="pm-form-hint" role="alert">{netWeightError}</small>}
       </Field>
-      <Field className="pm-field-wide" label="Packaging information">
-        <textarea maxLength={10000} onChange={(event) => change('packaging_information', event.target.value)} rows={3} value={values.packaging_information} />
+      <Field label="Weight unit">
+        <select
+          onChange={(event) => {
+            setNetWeightUnit(event.target.value)
+            if (netWeightAmount.trim()) setNetWeightEdited(true)
+            setNetWeightError('')
+          }}
+          value={netWeightUnit}
+        >
+          {netWeightUnits.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+        </select>
       </Field>
       <Field className="pm-field-wide" label="Product quality information">
         <textarea maxLength={10000} onChange={(event) => change('quality_information', event.target.value)} rows={3} value={values.quality_information} />

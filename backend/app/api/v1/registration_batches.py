@@ -741,9 +741,19 @@ async def create_registration_batch_sample(
         )
     get_active_category(db, batch_input.category_id)
     get_manufacturer(db, batch_input.manufacturer_id)
-    sample_importer = get_importer(db, sample_input.importer_id)
-    if sample_importer is None and not batch_input.importer_name:
+    if sample_input.importer_id is None:
         raise HTTPException(status_code=422, detail="Choose a registered importer")
+    if sample_input.product_quality is None:
+        raise HTTPException(status_code=422, detail="Choose a product quality")
+    sample_importer = get_importer(db, sample_input.importer_id)
+    if (
+        batch_input.importer_name is not None
+        and batch_input.importer_name != sample_importer.name
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Importer Name must match the selected registered importer",
+        )
     if db.scalar(
         select(RegistrationBatch.id).where(
             func.lower(RegistrationBatch.batch_number) == batch_number.lower()
@@ -760,9 +770,7 @@ async def create_registration_batch_sample(
         batch = RegistrationBatch(
             batch_number=batch_number,
             name=batch_input.name or None,
-            importer_name=(
-                sample_importer.name if sample_importer else batch_input.importer_name
-            ),
+            importer_name=sample_importer.name,
             submitted_by_user_id=submitter_id,
             submitted_by_name=submitter_name,
             category_id=batch_input.category_id,
@@ -864,6 +872,15 @@ async def update_registration_batch_sample(
     new_image_path = None
     previous_image_path = sample.image_path
     selected_importer_id = sample_input.importer_id or sample.importer_id
+    if selected_importer_id is None:
+        raise HTTPException(status_code=422, detail="Choose a registered importer")
+    selected_quality = (
+        sample_input.product_quality
+        if "product_quality" in sample_input.model_fields_set
+        else sample.product_quality
+    )
+    if selected_quality is None:
+        raise HTTPException(status_code=422, detail="Choose a product quality")
     importer = db.get(Importer, selected_importer_id) if selected_importer_id else None
     if sample_input.importer_id and sample_input.importer_id != sample.importer_id:
         importer = get_importer(db, sample_input.importer_id)
@@ -877,16 +894,21 @@ async def update_registration_batch_sample(
         sample.description = sample_input.description or None
         sample.manufacturing_date = sample_input.manufacturing_date
         sample.expiry_date = sample_input.expiry_date
-        sample.quality_information = sample_input.quality_information or None
         if "product_quality" in sample_input.model_fields_set:
             sample.product_quality = sample_input.product_quality
+        for field in (
+            "quality_information",
+            "allowed_restrictions",
+            "product_references",
+        ):
+            if field in sample_input.model_fields_set:
+                value = getattr(sample_input, field)
+                setattr(sample, field, value or None)
         if sample_input.importer_id:
             sample.importer_id = sample_input.importer_id
             batch.importer_name = importer.name if importer else batch.importer_name
         sample.max_allowed_selling_price = sample_input.max_allowed_selling_price
         sample.currency = sample_input.currency.upper()
-        sample.allowed_restrictions = sample_input.allowed_restrictions or None
-        sample.product_references = sample_input.product_references or None
         db.add(
             AuditLog(
                 actor_user_id=actor.id,
@@ -941,6 +963,10 @@ def generate_registration_batch_products(
     )
     if sample is None:
         raise HTTPException(status_code=409, detail="Save a master sample before generation")
+    if sample.product_quality is None:
+        raise HTTPException(status_code=422, detail="Choose a product quality before generation")
+    if sample.importer_id is None:
+        raise HTTPException(status_code=422, detail="Choose a registered importer before generation")
     if batch.status != "DRAFT" or db.scalar(
         select(Product.id).where(Product.registration_batch_id == batch.id).limit(1)
     ):
@@ -1147,6 +1173,14 @@ async def create_registration_batch(
         )
     if not batch_input.importer_name:
         raise HTTPException(status_code=422, detail="Importer Name is required")
+    if (
+        batch_input.total_quantity is not None
+        and batch_input.total_quantity != len(product_inputs)
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Total quantity must match the number of submitted products",
+        )
     existing_ids = [
         item.existing_product_id
         for item in product_inputs
@@ -1813,6 +1847,10 @@ def update_registration_batch(
             detail="Batch status is derived from product approval statuses and cannot be set manually",
         )
     if "total_quantity" in values:
+        if values["total_quantity"] is None:
+            raise HTTPException(
+                status_code=422, detail="Total quantity must be a positive integer"
+            )
         if values["total_quantity"] > settings.max_batch_generation_quantity:
             raise HTTPException(
                 status_code=422,

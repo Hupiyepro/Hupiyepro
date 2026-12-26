@@ -22,7 +22,6 @@ function formatDate(value) {
 
 export default function UserManagement({
   apiRequest,
-  page,
   profile,
   session,
   setSession,
@@ -30,10 +29,12 @@ export default function UserManagement({
   onSearchChange,
 }) {
   const notifications = useNotifications()
-  const [tab, setTab] = useState(page === 'roles' ? 'roles' : page === 'staff' ? 'staff' : 'customers')
   const isSuperAdmin = Boolean(profile?.is_super_admin)
+  const canViewCustomers = isSuperAdmin || profile?.permissions?.includes('customer_management.view')
   const canViewStaff = isSuperAdmin || profile?.permissions?.includes('user_management.view')
-  const [loading, setLoading] = useState(true)
+  const [tab, setTab] = useState(() =>
+    canViewCustomers ? 'customers' : canViewStaff ? 'staff' : 'roles',
+  )
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const search = topbarSearch || ''
@@ -64,6 +65,18 @@ export default function UserManagement({
   const [roleStatusFilter, setRoleStatusFilter] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [mutatingUser, setMutatingUser] = useState(false)
+  const [completedRequestKey, setCompletedRequestKey] = useState('')
+  const requestKey = JSON.stringify({
+    tab,
+    customerPage,
+    staffPage,
+    search,
+    accountStatus,
+    roleFilter,
+    reloadKey,
+    isSuperAdmin,
+  })
+  const loading = completedRequestKey !== requestKey
 
   useEffect(() => {
     let active = true
@@ -107,10 +120,10 @@ export default function UserManagement({
         if (active) setError(requestError.message)
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active) setCompletedRequestKey(requestKey)
       })
     return () => { active = false }
-  }, [accountStatus, apiRequest, customerPage, isSuperAdmin, reloadKey, roleFilter, search, session, setSession, staffPage, tab])
+  }, [accountStatus, apiRequest, customerPage, isSuperAdmin, reloadKey, requestKey, roleFilter, search, session, setSession, staffPage, tab])
 
   async function openCustomerDetail(userId) {
     setError('')
@@ -361,8 +374,8 @@ export default function UserManagement({
       <header className="um-heading">
         <div>
           <span className="public-eyebrow">ACCOUNT ADMINISTRATION</span>
-          <h1>User Management &amp; Roles</h1>
-          <p>Manage registered customers, government accounts, role assignments, and account status.</p>
+          <h1>Roles &amp; Permissions</h1>
+          <p>Manage customers, government users, roles, and permissions from one workspace.</p>
         </div>
         {tab === 'staff' && isSuperAdmin && (
           <button className="public-button" onClick={() => setStaffCreateOpen(true)} type="button">
@@ -376,18 +389,38 @@ export default function UserManagement({
         )}
       </header>
 
-      <div className="um-tabs" role="tablist" aria-label="User management sections">
-        <button className={tab === 'customers' ? 'active' : ''} onClick={() => setTab('customers')} role="tab" type="button">
-          <Users size={16} /> Registered customers
-        </button>
+      <div className="um-tabs" role="tablist" aria-label="Roles and permissions sections">
+        {canViewCustomers && (
+          <button
+            aria-selected={tab === 'customers'}
+            className={tab === 'customers' ? 'active' : ''}
+            onClick={() => setTab('customers')}
+            role="tab"
+            type="button"
+          >
+            <Users size={16} /> Customers
+          </button>
+        )}
         {canViewStaff && (
-          <button className={tab === 'staff' ? 'active' : ''} onClick={() => setTab('staff')} role="tab" type="button">
-            <ShieldCheck size={16} /> Government users
+          <button
+            aria-selected={tab === 'staff'}
+            className={tab === 'staff' ? 'active' : ''}
+            onClick={() => setTab('staff')}
+            role="tab"
+            type="button"
+          >
+            <ShieldCheck size={16} /> Government Users
           </button>
         )}
         {isSuperAdmin && (
-          <button className={tab === 'roles' ? 'active' : ''} onClick={() => setTab('roles')} role="tab" type="button">
-            <UserCheck size={16} /> Roles &amp; permissions
+          <button
+            aria-selected={tab === 'roles'}
+            className={tab === 'roles' ? 'active' : ''}
+            onClick={() => setTab('roles')}
+            role="tab"
+            type="button"
+          >
+            <UserCheck size={16} /> Roles &amp; Permissions
           </button>
         )}
       </div>

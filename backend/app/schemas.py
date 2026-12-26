@@ -19,6 +19,24 @@ from pydantic import (
 from app.phone_numbers import normalize_public_phone_number
 from app.security import is_common_password, validate_government_admin_password
 
+_NET_WEIGHT_PATTERN = re.compile(
+    r"^\s*((?:\d+(?:\.\d+)?|\.\d+))\s*(kg|g|mg|l|ml)\s*$",
+    re.IGNORECASE,
+)
+
+
+def validate_net_weight(value: str | None) -> str | None:
+    if value is None:
+        return None
+    match = _NET_WEIGHT_PATTERN.fullmatch(value)
+    if match is None or Decimal(match.group(1)) <= 0:
+        raise ValueError(
+            "Net Weight must be a positive number with unit kg, g, mg, L, or ml"
+        )
+    unit = match.group(2).lower()
+    canonical_unit = "L" if unit == "l" else unit
+    return f"{match.group(1).strip()} {canonical_unit}"
+
 
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -374,6 +392,11 @@ class ProductCreate(BaseModel):
     net_weight: str | None = Field(default=None, max_length=80)
     packaging_information: str | None = Field(default=None, max_length=10000)
 
+    @field_validator("net_weight")
+    @classmethod
+    def validate_net_weight_value(cls, value: str | None) -> str | None:
+        return validate_net_weight(value)
+
 
 class ProductUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -389,6 +412,11 @@ class ProductUpdate(BaseModel):
     product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
     net_weight: str | None = Field(default=None, max_length=80)
     packaging_information: str | None = Field(default=None, max_length=10000)
+
+    @field_validator("net_weight")
+    @classmethod
+    def validate_net_weight_value(cls, value: str | None) -> str | None:
+        return validate_net_weight(value)
 
 
 class ProductCitiesUpdate(BaseModel):
@@ -675,6 +703,12 @@ class RegistrationBatchInput(BaseModel):
     total_quantity: int | None = Field(default=None, gt=0)
     notes: str | None = Field(default=None, max_length=10000)
 
+    @model_validator(mode="after")
+    def reject_null_total_quantity(self) -> RegistrationBatchInput:
+        if "total_quantity" in self.model_fields_set and self.total_quantity is None:
+            raise ValueError("Total quantity must be a positive integer")
+        return self
+
 
 class RegistrationBatchMasterSampleInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -793,7 +827,7 @@ class RegistrationBatchUpdate(BaseModel):
     manufacturer_id: UUID | None = None
     registration_date: date | None = None
     notes: str | None = Field(default=None, max_length=10000)
-    total_quantity: int | None = Field(default=None, ge=0)
+    total_quantity: int | None = Field(default=None, gt=0)
     status: Literal[
         "DRAFT",
         "PENDING_REVIEW",
@@ -804,6 +838,12 @@ class RegistrationBatchUpdate(BaseModel):
         "RECALLED",
         "CLOSED",
     ] | None = None
+
+    @model_validator(mode="after")
+    def reject_null_total_quantity(self) -> RegistrationBatchUpdate:
+        if "total_quantity" in self.model_fields_set and self.total_quantity is None:
+            raise ValueError("Total quantity must be a positive integer")
+        return self
 
 
 class RegistrationBatchProductResponse(BaseModel):

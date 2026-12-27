@@ -122,7 +122,7 @@ Backend environment variables:
 | `CORS_ORIGINS` | Comma-separated allowed browser origins | Local `.env`, Render |
 | `PUBLIC_VERIFICATION_BASE_URL` | Public frontend URL used in verification links | Local `.env`, Render |
 | `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | Optional authentication policy (defaults are in `app/config.py`) | Backend only |
-| `MEDIA_STORAGE_DIR` | Local development/test media directory; production must use `/var/data` mounted from a Render Persistent Disk | Backend only |
+| `MEDIA_STORAGE_DIR` | Optional local media directory for development and tests; production startup does not require it | Local backend only |
 | `SMS_PROVIDER`, `SMS_ENABLED`, `SMS_DEFAULT_COUNTRY_CODE`, `SMS_MAX_RECIPIENTS` | Optional SMS behavior | Backend only |
 | `TEXTBEE_API_KEY`, `TEXTBEE_DEVICE_ID`, `TEXTBEE_BASE_URL` | Required only when TextBee SMS is enabled | Backend secrets |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Required only with `SMS_PROVIDER=twilio` | Backend secrets |
@@ -133,45 +133,43 @@ Backend environment variables:
 | `HUBIYE_DEV_HTTPS_KEY_FILE`, `HUBIYE_DEV_HTTPS_CERT_FILE` | Optional local HTTPS file paths; not browser variables | Local dev process only |
 
 Development and tests use `MEDIA_STORAGE_DIR` (defaulting to `backend/storage`)
-and database-relative media keys. Legacy uploaded product images, registration
-batch sample images, QR images, and price-report receipt images use the shared
-local storage adapter. Product records can additionally store primary and
-secondary HTTPS image URLs directly; those URLs are not downloaded or re-uploaded.
-Existing local image keys and API URLs remain unchanged.
+and database-relative media keys. Product records can store primary and
+secondary HTTPS image URLs directly; those URLs are not downloaded or
+re-uploaded. Use externally hosted HTTPS URLs for production product images.
 
-Production requires `MEDIA_STORAGE_DIR=/var/data`. Render must attach a Persistent Disk mounted at
-`/var/data`; application startup fails unless that exact path is mounted and
-writable. The checked-in `render.yaml` does not provision a disk. Determine the
-disk capacity from a complete production media inventory before configuring
-the Render service; do not infer capacity from this checkout's media files.
-The application does not fall back to ephemeral storage when the disk is
-missing or unavailable.
+Production startup does not require `MEDIA_STORAGE_DIR`, `/var/data`, or a
+Render Persistent Disk. The shared local adapter is still used by legacy file
+upload workflows (including QR images, batch sample images, and price-report
+receipts). On Render without persistent storage, those locally stored files are
+ephemeral and may be lost on restart or instance replacement. Do not rely on
+those local files for durable production media.
 
 The additive Alembic revision `0017_product_image_urls` adds nullable product
 URL columns. Apply it through the reviewed database migration process before
 deploying code that reads or writes those fields.
 
-The copy-only migration utility is dry-run by default and does not access a
-database. First prepare an offline text manifest with one expected relative
-media key per line, then inventory and review:
+The copy-only media utility is dry-run by default and does not access a
+database. It can inventory or copy media between explicitly selected local
+directories; it does not configure a production storage backend. First prepare
+an offline text manifest with one expected relative media key per line, then
+inventory and review:
 
 ```powershell
 uv run python scripts/migrate_media_to_disk.py `
   --source-dir <read-only-media-backup> `
-  --destination-dir /var/data `
+  --destination-dir <new-local-media-destination> `
   --keys-manifest <offline-key-manifest.txt> `
   --report <new-report.json>
 ```
 
-Only after reviewing missing files, key conflicts, checksums, and capacity,
-repeat the command with `--apply` to copy missing files. Existing destination
-files are never overwritten: matching SHA-256 files are accepted, mismatches
-are reported as conflicts, and missing source keys are reported. Copying is
-idempotent and source files are not changed. Validate all four categories by
-checking uploads, reads, existence checks, deletes, and QR PDF generation in
-staging before switching production traffic. Retain the source backup for
-rollback; restore files by copying them back to the original relative keys
-while keeping the database keys and API URLs unchanged.
+Only after reviewing missing files, key conflicts, and checksums, repeat the
+command with `--apply` to copy missing files. Existing destination files are
+never overwritten: matching SHA-256 files are accepted, mismatches are reported
+as conflicts, and missing source keys are reported. Copying is idempotent and
+source files are not changed. This local utility does not provide durable
+production media storage. Retain the source backup for rollback; restore files
+by copying them back to the original relative keys while keeping database keys
+and API URLs unchanged.
 
 `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and `DB_SSL` are an
 optional alternative to `DATABASE_URL`; set all four connection identity fields

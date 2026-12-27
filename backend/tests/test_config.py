@@ -1,21 +1,16 @@
 import socket
-from pathlib import Path
 
-import pytest
 from sqlalchemy.engine import make_url
 
 from app.config import DatabaseSettings, Settings, normalize_origin
 
 
-def test_origin_normalization_and_multiple_origins(monkeypatch) -> None:
-    monkeypatch.setattr("app.config.is_mounted_path", lambda _path: True)
-    monkeypatch.setattr("app.config.is_writable_path", lambda _path: True)
+def test_origin_normalization_and_multiple_origins() -> None:
     settings = Settings(
         _env_file=None,
         database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
-        media_storage_dir=Path("/var/data"),
         cors_origins=(
             " https://hupiyepro.vercel.app/ , "
             "http://localhost:5173, https://example.com/"
@@ -110,91 +105,24 @@ def test_non_development_cors_does_not_add_lan_addresses(monkeypatch) -> None:
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.0.246", 0)),
         ],
     )
-    monkeypatch.setattr("app.config.is_mounted_path", lambda _path: True)
-    monkeypatch.setattr("app.config.is_writable_path", lambda _path: True)
     settings = Settings(
         _env_file=None,
         database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
-        media_storage_dir=Path("/var/data"),
         cors_origins="https://hubiye.example",
     )
 
     assert settings.allowed_origins == ["https://hubiye.example"]
 
 
-def test_production_requires_explicit_persistent_media_directory() -> None:
-    with pytest.raises(ValueError, match="MEDIA_STORAGE_DIR explicitly"):
-        Settings(
-            _env_file=None,
-            database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
-            jwt_secret_key="configuration-test-secret-value-at-least-32",
-            app_environment="production",
-        )
-
-
-def test_production_rejects_non_render_disk_path(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr("app.config.is_mounted_path", lambda _path: True)
-    monkeypatch.setattr("app.config.is_writable_path", lambda _path: True)
-    with pytest.raises(ValueError, match="MEDIA_STORAGE_DIR=/var/data"):
-        Settings(
-            _env_file=None,
-            database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
-            jwt_secret_key="configuration-test-secret-value-at-least-32",
-            app_environment="production",
-            media_storage_dir=tmp_path,
-        )
-
-
-def test_production_rejects_unmounted_disk(monkeypatch) -> None:
-    monkeypatch.setattr("app.config.is_mounted_path", lambda _path: False)
-    with pytest.raises(ValueError, match="not a mounted Render Persistent Disk"):
-        Settings(
-            _env_file=None,
-            database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
-            jwt_secret_key="configuration-test-secret-value-at-least-32",
-            app_environment="production",
-            media_storage_dir=Path("/var/data"),
-        )
-
-
-def test_production_rejects_unwritable_disk(monkeypatch) -> None:
-    monkeypatch.setattr("app.config.is_mounted_path", lambda _path: True)
-    monkeypatch.setattr("app.config.is_writable_path", lambda _path: False)
-    with pytest.raises(ValueError, match="must be writable"):
-        Settings(
-            _env_file=None,
-            database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
-            jwt_secret_key="configuration-test-secret-value-at-least-32",
-            app_environment="production",
-            media_storage_dir=Path("/var/data"),
-        )
-
-
-def test_production_accepts_mocked_mounted_and_writable_disk(monkeypatch) -> None:
-    monkeypatch.setattr("app.config.is_mounted_path", lambda _path: True)
-    monkeypatch.setattr("app.config.is_writable_path", lambda _path: True)
+def test_production_startup_does_not_require_media_storage_directory() -> None:
     settings = Settings(
         _env_file=None,
         database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
-        media_storage_dir=Path("/var/data"),
     )
 
-    assert settings.media_storage_dir == Path("/var/data")
-
-
-def test_production_storage_does_not_require_product_image_backend(monkeypatch) -> None:
-    monkeypatch.setattr("app.config.is_mounted_path", lambda _path: True)
-    monkeypatch.setattr("app.config.is_writable_path", lambda _path: True)
-    settings = Settings(
-        _env_file=None,
-        database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
-        jwt_secret_key="configuration-test-secret-value-at-least-32",
-        app_environment="production",
-        media_storage_dir=Path("/var/data"),
-    )
-
-    assert settings.media_storage_dir == Path("/var/data")
+    assert settings.app_environment == "production"
+    assert "media_storage_dir" not in settings.model_fields_set

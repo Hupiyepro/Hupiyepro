@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -46,60 +45,6 @@ def validate_media_key(media_key: str) -> str:
 def content_type_for_media_key(media_key: str) -> str:
     key = validate_media_key(media_key)
     return CONTENT_TYPES[Path(key).suffix.lower()]
-
-
-def _unescape_mount_path(value: str) -> str:
-    return re.sub(
-        r"\\([0-7]{3})",
-        lambda match: chr(int(match.group(1), 8)),
-        value,
-    )
-
-
-def is_mounted_path(path: Path, mountinfo_path: Path = Path("/proc/self/mountinfo")) -> bool:
-    if path.is_symlink() or not path.is_dir():
-        return False
-    try:
-        expected = os.path.normpath(os.fspath(path.resolve(strict=True)))
-        with mountinfo_path.open(encoding="utf-8") as mountinfo:
-            for line in mountinfo:
-                fields = line.split()
-                if len(fields) >= 6 and os.path.normpath(
-                    _unescape_mount_path(fields[4])
-                ) == expected:
-                    return True
-    except (OSError, RuntimeError):
-        return False
-    return False
-
-
-def is_writable_path(path: Path) -> bool:
-    if not path.is_dir() or path.is_symlink():
-        return False
-    descriptor: int | None = None
-    probe_path: str | None = None
-    try:
-        descriptor, probe_path = tempfile.mkstemp(
-            prefix=".hupiye-media-write-check-",
-            dir=path,
-        )
-        with os.fdopen(descriptor, "wb") as probe_file:
-            descriptor = None
-            probe_file.write(b"ok")
-            probe_file.flush()
-            os.fsync(probe_file.fileno())
-        os.unlink(probe_path)
-        probe_path = None
-        return True
-    except OSError:
-        if descriptor is not None:
-            os.close(descriptor)
-        if probe_path is not None:
-            try:
-                os.unlink(probe_path)
-            except FileNotFoundError:
-                pass
-        return False
 
 
 class LocalMediaStorage:

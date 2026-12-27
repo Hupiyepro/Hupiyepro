@@ -224,7 +224,7 @@ def build_report(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Inventory or copy existing media to a persistent disk"
+        description="Inventory or copy existing media to a selected destination"
     )
     parser.add_argument("--source-dir", type=Path, required=True)
     parser.add_argument("--destination-dir", type=Path, required=True)

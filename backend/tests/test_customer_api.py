@@ -1,5 +1,4 @@
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -396,9 +395,7 @@ def test_customer_only_endpoints_reject_admin_accounts(client, db_session) -> No
     assert response.status_code == 403
 
 
-def test_mock_sms_provider_is_rejected_in_production(monkeypatch) -> None:
-    monkeypatch.setattr("app.config.is_mounted_path", lambda _path: True)
-    monkeypatch.setattr("app.config.is_writable_path", lambda _path: True)
+def test_mock_sms_provider_is_rejected_in_production() -> None:
     with pytest.raises(ValueError, match="not allowed in production"):
         Settings(
             _env_file=None,
@@ -406,7 +403,6 @@ def test_mock_sms_provider_is_rejected_in_production(monkeypatch) -> None:
             jwt_secret_key="unit-test-signing-key-with-at-least-32-characters",
             app_environment="production",
             sms_provider="mock",
-            media_storage_dir=Path("/var/data"),
         )
 
 

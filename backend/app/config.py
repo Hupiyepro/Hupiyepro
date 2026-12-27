@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import ipaddress
-import os
-import posixpath
 import socket
 from functools import lru_cache
 from pathlib import Path
@@ -13,8 +11,6 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
-
-from app.media_storage import is_mounted_path, is_writable_path
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 # The checked-in development environment is the authoritative local configuration.
@@ -166,28 +162,6 @@ class Settings(DatabaseSettings):
     twilio_auth_token: SecretStr | None = None
     twilio_from_number: str | None = None
     max_batch_generation_quantity: int = Field(default=1000, gt=0, le=10000)
-
-    @model_validator(mode="after")
-    def validate_media_storage(self) -> Settings:
-        if self.app_environment == "production":
-            if "media_storage_dir" not in self.model_fields_set:
-                raise ValueError(
-                    "Production requires MEDIA_STORAGE_DIR explicitly set to /var/data"
-                )
-            configured_path = os.fspath(self.media_storage_dir).replace("\\", "/")
-            if posixpath.normpath(configured_path) != "/var/data":
-                raise ValueError(
-                    "Production requires MEDIA_STORAGE_DIR=/var/data on a Render Persistent Disk"
-                )
-            if not is_mounted_path(self.media_storage_dir):
-                raise ValueError(
-                    "MEDIA_STORAGE_DIR=/var/data is not a mounted Render Persistent Disk"
-                )
-            if not is_writable_path(self.media_storage_dir):
-                raise ValueError(
-                    "Render Persistent Disk at /var/data must be writable"
-                )
-        return self
 
     @model_validator(mode="after")
     def validate_sms_provider(self) -> Settings:

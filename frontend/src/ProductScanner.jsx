@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { usePublicPreferences } from './PublicPreferencesContext.js'
 import { productQualityLabels } from './productQuality.js'
+import ProductImage from './ProductImage.jsx'
 import './ProductScanner.css'
 
 const resultLabels = {
@@ -95,7 +96,6 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
   const [selectedCamera, setSelectedCamera] = useState('')
   const [serialNumber, setSerialNumber] = useState('')
   const [verification, setVerification] = useState(null)
-  const [productImageFailed, setProductImageFailed] = useState(false)
 
   function stopCamera(updateState = true) {
     cameraRequestRef.current += 1
@@ -111,7 +111,6 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
     setInputError('')
     setVerificationError('')
     setVerification(null)
-    setProductImageFailed(false)
     setIsVerifying(true)
     try {
       const { payload } = await customerRequest(
@@ -138,7 +137,6 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
     setInputError('')
     setVerificationError('')
     setVerification(null)
-    setProductImageFailed(false)
     setIsVerifying(true)
     try {
       const { payload } = await customerRequest(`/public/verify/serial/${encodeURIComponent(serial)}`, {}, session)
@@ -400,9 +398,20 @@ function ProductScanner({ session, customerRequest, initialToken = '', onSignIn 
             <h3>{t('Product Information')}</h3>
             <div className="verification-product-details">
               <div className="verification-product-hero">
-                {product?.image_url && !productImageFailed ? (
-                  <img alt={product?.name || t('Product image')} onError={() => setProductImageFailed(true)} src={`${imageBaseUrl}${product.image_url}`} />
-                ) : <span className="verification-image-fallback"><QrCode aria-hidden="true" size={32} /></span>}
+                <ProductImage
+                  alt={product?.name || t('Product image')}
+                  baseUrl={imageBaseUrl}
+                  fallback={<span className="verification-image-fallback"><QrCode aria-hidden="true" size={32} /></span>}
+                  primaryUrl={product?.primary_image_url || product?.secondary_image_url}
+                  legacyUrl={product?.image_url}
+                />
+                {product?.secondary_image_url && (
+                  <ProductImage
+                    alt={`${product.name} secondary view`}
+                    className="verification-secondary-image"
+                    primaryUrl={product.secondary_image_url}
+                  />
+                )}
               </div>
               <div className="verification-product-info">
                 <h4>{product?.name || t('Not listed')}</h4>

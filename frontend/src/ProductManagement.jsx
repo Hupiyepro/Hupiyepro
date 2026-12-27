@@ -20,6 +20,8 @@ import {
 } from 'lucide-react'
 import { useNotifications } from './notification-context.js'
 import { productQualityOptions } from './productQuality.js'
+import ProductImage from './ProductImage.jsx'
+import { safeProductImageUrl } from './productImageUrls.js'
 
 const pageDetails = {
   products: {
@@ -111,11 +113,13 @@ function Notice({ error, clear }) {
 
 function ProductThumbnail({ product, apiRequest, session, setSession, large = false }) {
   const [imageState, setImageState] = useState(null)
+  const externalUrl = safeProductImageUrl(product.primary_image_url)
+    || safeProductImageUrl(product.secondary_image_url)
 
   useEffect(() => {
     let active = true
     let objectUrl
-    if (!product.has_image || !product.image_url) return () => { active = false }
+    if (externalUrl || !product.has_image || !product.image_url) return () => { active = false }
 
     apiRequest(product.image_url, { responseType: 'blob' }, session, setSession)
       .then(({ payload }) => {
@@ -130,15 +134,29 @@ function ProductThumbnail({ product, apiRequest, session, setSession, large = fa
       active = false
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [apiRequest, product.has_image, product.id, product.image_url, session, setSession])
+  }, [apiRequest, externalUrl, product.has_image, product.id, product.image_url, session, setSession])
 
   const currentImage = imageState?.productId === product.id ? imageState : null
+  const imageFailed = imageState?.productId === product.id
+    && imageState.url === externalUrl
+    && imageState.error
   return (
     <span
       className={`pm-product-thumb${large ? ' pm-detail-thumb' : ''}`}
       title={currentImage?.error ? 'Product image could not be loaded' : product.has_image ? 'Product image' : 'No product image'}
     >
-      {currentImage?.url ? <img alt="" className="pm-product-thumb-image" src={currentImage.url} /> : product.has_image ? <FileImage size={large ? 20 : 16} /> : <Package size={large ? 20 : 16} />}
+      {externalUrl ? (
+        imageFailed
+          ? <FileImage size={large ? 20 : 16} />
+          : <img
+              alt=""
+              className="pm-product-thumb-image"
+              onError={() => setImageState({ productId: product.id, url: externalUrl, error: true })}
+              src={externalUrl}
+            />
+      ) : currentImage?.url ? (
+        <img alt="" className="pm-product-thumb-image" src={currentImage.url} />
+      ) : product.has_image ? <FileImage size={large ? 20 : 16} /> : <Package size={large ? 20 : 16} />}
     </span>
   )
 }
@@ -164,6 +182,8 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
     description: initial?.description ?? '',
     quality_information: initial?.quality_information ?? '',
     product_quality: initial?.product_quality ?? '',
+    primary_image_url: initial?.primary_image_url ?? '',
+    secondary_image_url: initial?.secondary_image_url ?? '',
   })
   const [netWeightAmount, setNetWeightAmount] = useState(initialWeight.amount)
   const [netWeightUnit, setNetWeightUnit] = useState(initialWeight.unit)
@@ -217,6 +237,8 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
           description: values.description || null,
           quality_information: values.quality_information.trim() || null,
           product_quality: values.product_quality || null,
+          primary_image_url: values.primary_image_url || null,
+          secondary_image_url: values.secondary_image_url || null,
           net_weight: netWeight,
           image_file: imageFile,
         })
@@ -303,15 +325,51 @@ function ProductForm({ initial, categories, manufacturers, importers, busy, onCa
         <textarea maxLength={10000} onChange={(event) => change('quality_information', event.target.value)} rows={3} value={values.quality_information} />
         <small className="pm-form-hint">Legacy quality notes are preserved separately from the classification above. Batch quality and inspection status are recorded separately.</small>
       </Field>
+      <Field className="pm-field-wide" label="Primary product image URL">
+        <input
+          autoComplete="url"
+          maxLength={2048}
+          onChange={(event) => change('primary_image_url', event.target.value)}
+          placeholder="https://example.com/product.jpg"
+          type="url"
+          value={values.primary_image_url}
+        />
+        <small className="pm-form-hint">Use an HTTPS image URL ending in JPG, JPEG, PNG, WEBP, or AVIF. The URL is stored as supplied.</small>
+        {safeProductImageUrl(values.primary_image_url) && (
+          <ProductImage
+            alt="Primary product preview"
+            className="pm-image-preview"
+            primaryUrl={values.primary_image_url}
+          />
+        )}
+      </Field>
+      <Field className="pm-field-wide" label="Secondary product image URL">
+        <input
+          autoComplete="url"
+          maxLength={2048}
+          onChange={(event) => change('secondary_image_url', event.target.value)}
+          placeholder="https://example.com/product-detail.webp"
+          type="url"
+          value={values.secondary_image_url}
+        />
+        <small className="pm-form-hint">Optional additional product image.</small>
+        {safeProductImageUrl(values.secondary_image_url) && (
+          <ProductImage
+            alt="Secondary product preview"
+            className="pm-image-preview"
+            primaryUrl={values.secondary_image_url}
+          />
+        )}
+      </Field>
       {!initial && (
-        <Field className="pm-field-wide" label="Actual product image *">
+        <Field className="pm-field-wide" label="Legacy product image upload">
           <input
             accept="image/jpeg,image/png,image/webp"
             onChange={(event) => setImageFile(event.target.files?.[0] ?? null)}
-            required
+            required={!values.primary_image_url}
             type="file"
           />
-          <small className="pm-form-hint">Upload a real JPEG, PNG, or WebP product photo (maximum 5 MB). Placeholder images are not accepted.</small>
+          <small className="pm-form-hint">Optional when a primary image URL is provided. Existing local-image uploads remain supported.</small>
           {imagePreview && <img alt="Selected product preview" className="pm-image-preview" src={imagePreview} />}
         </Field>
       )}
@@ -558,14 +616,18 @@ export default function ProductManagement({
       if (editingProduct) {
         body = JSON.stringify(productValues)
       } else {
-        if (!(imageFile instanceof File)) throw new Error('A real product image is required.')
+        if (!(imageFile instanceof File) && !productValues.primary_image_url) {
+          throw new Error('A primary image URL or local product image is required.')
+        }
         body = new FormData()
         Object.entries(productValues).forEach(([key, value]) => {
           if (value !== null && value !== undefined && value !== '') {
             body.append(key, String(value))
           }
         })
-        body.append('file', imageFile)
+        if (imageFile instanceof File && !productValues.primary_image_url) {
+          body.append('file', imageFile)
+        }
       }
       const result = await apiRequest(
         editingProduct ? `/admin/products/${editingProduct.id}` : '/admin/products',
@@ -718,7 +780,11 @@ export default function ProductManagement({
         setSession,
       )
       setSelectedProduct((current) => current?.id === product.id
-        ? { ...current, has_image: false, image_url: null }
+        ? {
+            ...current,
+            has_image: Boolean(current.primary_image_url || current.secondary_image_url),
+            image_url: null,
+          }
         : current)
       setReload((current) => current + 1)
       notifications.success('Product image removed', 'Other products sharing this image remain unchanged.')
@@ -1410,11 +1476,11 @@ export default function ProductManagement({
             <div className="pm-description"><span>Product quality notes</span><p>{selectedProduct.quality_information || 'No quality notes have been added.'}</p></div>
             <div className="pm-detail-tools">
               <label className="pm-button pm-button-secondary pm-upload-button">
-                <Upload size={15} /> {uploadingImage ? 'Saving…' : selectedProduct.has_image ? 'Replace product image' : 'Upload product image'}
+                <Upload size={15} /> {uploadingImage ? 'Saving…' : selectedProduct.image_url ? 'Replace local image' : 'Upload local image'}
                 <input accept="image/jpeg,image/png,image/webp" disabled={uploadingImage} onChange={(event) => uploadImage(selectedProduct, event.target.files?.[0])} type="file" />
               </label>
-              {selectedProduct.has_image && <button className="pm-button pm-button-secondary" onClick={() => downloadFile(selectedProduct.image_url, `${selectedProduct.product_code}-image`)} type="button"><ArrowDownToLine size={15} /> View image</button>}
-              {selectedProduct.has_image && <button className="pm-button pm-button-secondary" disabled={uploadingImage} onClick={() => removeImage(selectedProduct)} type="button"><Trash2 size={15} /> Remove image</button>}
+              {selectedProduct.image_url && <button className="pm-button pm-button-secondary" onClick={() => downloadFile(selectedProduct.image_url, `${selectedProduct.product_code}-image`)} type="button"><ArrowDownToLine size={15} /> View local image</button>}
+              {selectedProduct.image_url && <button className="pm-button pm-button-secondary" disabled={uploadingImage} onClick={() => removeImage(selectedProduct)} type="button"><Trash2 size={15} /> Remove local image</button>}
               {selectedProduct.qr_active && selectedProduct.qr_download_url && <button className="pm-button pm-button-secondary" onClick={() => downloadFile(selectedProduct.qr_download_url, `${selectedProduct.serial_number}.png`)} type="button"><QrCode size={15} /> Download product QR</button>}
               {selectedProduct.qr_active && <button className="pm-button pm-button-secondary" disabled={busy} onClick={() => revokeProductQr(selectedProduct)} type="button">Revoke product QR</button>}
               {selectedProduct.approval_status === 'APPROVED' && <button className="pm-button pm-button-secondary" onClick={() => downloadFile(`/api/v1/admin/products/${selectedProduct.id}/qr-labels.pdf`, `${selectedProduct.product_code}-qr-labels.pdf`)} type="button"><QrCode size={15} /> Print QR labels</button>}

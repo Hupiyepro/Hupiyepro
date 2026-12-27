@@ -9,6 +9,8 @@ import {
   Search,
   ShieldAlert,
 } from 'lucide-react'
+import ProductImage from './ProductImage.jsx'
+import { safeProductImageUrl } from './productImageUrls.js'
 import './ScanReview.css'
 
 const resultOptions = [
@@ -30,13 +32,14 @@ const scanTypes = [
   ['SYSTEM_REGISTRATION', 'System registration'],
 ]
 
-function ScanThumbnail({ apiRequest, path, session, setSession, title }) {
+function ScanThumbnail({ apiRequest, externalUrl, path, session, setSession, title }) {
   const [imageState, setImageState] = useState(null)
+  const directUrl = safeProductImageUrl(externalUrl)
 
   useEffect(() => {
     let active = true
     let objectUrl = ''
-    if (!path) return undefined
+    if (!path || directUrl) return undefined
 
     apiRequest(path, { responseType: 'blob' }, session, setSession)
       .then(({ payload }) => {
@@ -53,8 +56,18 @@ function ScanThumbnail({ apiRequest, path, session, setSession, title }) {
       active = false
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [apiRequest, path, session, setSession])
+  }, [apiRequest, directUrl, path, session, setSession])
 
+  if (directUrl) {
+    return (
+      <ProductImage
+        alt={`${title} product`}
+        className="scan-product-image"
+        fallback={<span aria-label="Product image unavailable" className="scan-product-image-placeholder scan-image-error"><AlertCircle size={16} /></span>}
+        primaryUrl={directUrl}
+      />
+    )
+  }
   const imageUrl = imageState?.path === path ? imageState.url : ''
   const failed = imageState?.path === path && imageState.failed
   if (imageUrl) return <img alt={`${title} product`} className="scan-product-image" src={imageUrl} />
@@ -227,7 +240,7 @@ function ScanReview({ apiRequest, session, setSession, topbarSearch }) {
                 {scanData.items.map((scan) => (
                   <tr key={scan.id}>
                     <td className="scan-product-cell">
-                      <ScanThumbnail apiRequest={apiRequest} path={scan.product_image_url} session={session} setSession={setSession} title={scan.product_name || 'Unknown'} />
+                      <ScanThumbnail apiRequest={apiRequest} externalUrl={scan.primary_image_url || scan.secondary_image_url} path={scan.product_image_url} session={session} setSession={setSession} title={scan.product_name || 'Unknown'} />
                       <span className="scan-product">{scan.product_name || 'Unrecognized QR code'}</span>
                     </td>
                     <td className="scan-code">{scan.product_code || '—'}</td>

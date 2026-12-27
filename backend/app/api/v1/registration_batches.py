@@ -236,6 +236,8 @@ def _product_response(
         country_of_origin=product.country_of_origin,
         description=product.description,
         image_url=f"/api/v1/admin/products/{product.id}/image" if product.image_path else None,
+        primary_image_url=product.primary_image_url,
+        secondary_image_url=product.secondary_image_url,
         approval_status=product.approval_status,
         is_active=product.is_active,
         qr_active=bool(qr_code and qr_code.qr_active),

@@ -178,6 +178,8 @@ def test_verification_returns_product_and_batch_details_without_fabricated_value
         "importer": importer.name,
         "country_of_origin": product.country_of_origin,
         "image_url": None,
+        "primary_image_url": None,
+        "secondary_image_url": None,
         "approval_status": "APPROVED",
         "quality_status": "PASSED",
         "official_mrp": None,

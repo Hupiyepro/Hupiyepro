@@ -20,6 +20,8 @@ import {
 } from 'lucide-react'
 import { useNotifications } from './notification-context.js'
 import { productQualityLabels, productQualityOptions } from './productQuality.js'
+import ProductImage from './ProductImage.jsx'
+import { safeProductImageUrl } from './productImageUrls.js'
 import {
   createMasterSamplePayload,
   createRegistrationBatchPayload,
@@ -275,10 +277,12 @@ function ProductStatus({ status }) {
 function MasterSampleImage({ apiRequest, path, session, setSession, title }) {
   const [imageUrl, setImageUrl] = useState('')
   const [error, setError] = useState('')
+  const directUrl = safeProductImageUrl(path)
 
   useEffect(() => {
     let active = true
     let objectUrl = ''
+    if (!path || directUrl) return () => { active = false }
     async function loadImage() {
       try {
         const result = await apiRequest(path, { responseType: 'blob' }, session, setSession)
@@ -293,8 +297,18 @@ function MasterSampleImage({ apiRequest, path, session, setSession, title }) {
       active = false
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [apiRequest, path, session, setSession])
+  }, [apiRequest, directUrl, path, session, setSession])
 
+  if (directUrl) {
+    return (
+      <ProductImage
+        alt={title}
+        className="bp-sample-detail-image"
+        fallback={<small role="status">Product image unavailable</small>}
+        primaryUrl={directUrl}
+      />
+    )
+  }
   return imageUrl
     ? <img alt={title} className="bp-sample-detail-image" src={imageUrl} />
     : error ? <small role="status">{error}</small> : null
@@ -566,7 +580,6 @@ function BatchMasterRegistration({
             <Field label="Batch name"><input disabled={generated} maxLength={180} onChange={(event) => updateBatch('name', event.target.value)} value={batch.name} /></Field>
             <Field label="Submitted By"><SubmitterPicker apiRequest={apiRequest} disabled={generated} initialName={savedBatch?.submitted_by_name || ''} onChange={(value) => updateBatch('submitted_by_user_id', value)} session={session} setSession={setSession} value={batch.submitted_by_user_id} /></Field>
             <Field label="Registration date *"><input disabled={generated} onChange={(event) => updateBatch('registration_date', event.target.value)} required type="date" value={batch.registration_date} /></Field>
-            <Field label="Total quantity *"><input disabled={generated} max={maxQuantity} min="1" onChange={(event) => updateBatch('total_quantity', event.target.value)} required type="number" value={batch.total_quantity} /><small>Configured maximum: {maxQuantity.toLocaleString()} products.</small></Field>
             <Field label="Description / notes" wide><textarea disabled={generated} maxLength={10000} onChange={(event) => updateBatch('notes', event.target.value)} rows={2} value={batch.notes} /></Field>
           </div>
         </section>
@@ -1515,7 +1528,7 @@ export default function BatchProductWorkflow({
                     <tr key={product.id}>
                       <td><input aria-label={`Select ${product.name} for approval`} checked={selectedApprovalIds.includes(product.id)} disabled={busy || product.approval_status !== 'PENDING_REVIEW'} onChange={(event) => setSelectedApprovalIds((current) => event.target.checked ? [...current, product.id] : current.filter((id) => id !== product.id))} type="checkbox" /></td>
                       <td><strong>{product.name}</strong><small>{product.brand} · {product.manufacturer.name} · {product.category.name}</small><small>{product.country_of_origin}</small></td>
-                      <td>{product.image_url ? <MasterSampleImage apiRequest={apiRequest} path={product.image_url} session={session} setSession={setSession} title={`${product.name} product image`} /> : 'Missing'}</td>
+                      <td>{product.primary_image_url || product.secondary_image_url || product.image_url ? <MasterSampleImage apiRequest={apiRequest} path={product.primary_image_url || product.secondary_image_url || product.image_url} session={session} setSession={setSession} title={`${product.name} product image`} /> : 'Missing'}</td>
                       <td>{product.product_code}<small>{product.serial_number}</small></td>
                       <td>{formatDate(product.manufacturing_date)}<small>{formatDate(product.expiry_date)}</small></td>
                       <td>{product.quality_information || 'Not specified'}<small>{product.max_allowed_selling_price ? `${product.currency || 'SOS'} ${product.max_allowed_selling_price}` : 'Price not set'}</small></td>

@@ -176,10 +176,14 @@ def product_list_item(product: Product) -> ProductListItem:
         country_of_origin=product.country_of_origin,
         approval_status=product.approval_status,
         is_active=product.is_active,
-        has_image=product.image_path is not None,
+        has_image=bool(
+            product.image_path or product.primary_image_url or product.secondary_image_url
+        ),
         image_url=(
             f"/api/v1/admin/products/{product.id}/image" if product.image_path else None
         ),
+        primary_image_url=product.primary_image_url,
+        secondary_image_url=product.secondary_image_url,
         batch_count=len(product.batches),
         latest_batch_code=latest_batch.batch_code if latest_batch else None,
         qr_generated=qr_code is not None,
@@ -706,7 +710,6 @@ async def create_product(
     db: DbSession,
     actor: GovernmentAdmin,
     settings: AppSettings,
-    file: Annotated[UploadFile, File()],
     name: Annotated[str, Form(min_length=1, max_length=180)],
     brand: Annotated[str, Form(min_length=1, max_length=120)],
     category_id: Annotated[UUID, Form()],
@@ -718,6 +721,9 @@ async def create_product(
     product_quality: Annotated[str | None, Form()] = None,
     net_weight: Annotated[str | None, Form(max_length=80)] = None,
     packaging_information: Annotated[str | None, Form(max_length=10000)] = None,
+    primary_image_url: Annotated[str | None, Form(max_length=2048)] = None,
+    secondary_image_url: Annotated[str | None, Form(max_length=2048)] = None,
+    file: Annotated[UploadFile | None, File()] = None,
 ) -> ProductDetail:
     try:
         payload = ProductCreate(
@@ -732,15 +738,22 @@ async def create_product(
             product_quality=product_quality,
             net_weight=net_weight,
             packaging_information=packaging_information,
+            primary_image_url=primary_image_url,
+            secondary_image_url=secondary_image_url,
         )
     except ValidationError as error:
         raise RequestValidationError(error.errors()) from error
+    if file is None and payload.primary_image_url is None:
+        raise HTTPException(
+            status_code=422,
+            detail="A product image upload or primary image URL is required",
+        )
     get_active_category(db, payload.category_id)
     get_manufacturer(db, payload.manufacturer_id)
     get_importer(db, payload.importer_id)
     product_number = next_product_sequence_value(db, "product_code_seq")
     serial_number = f"HP-{next_product_sequence_value(db, 'product_serial_seq')}"
-    product_image_path = await store_product_image(file, settings)
+    product_image_path = await store_product_image(file, settings) if file else None
     qr_image_path: str | None = None
     verification_token = create_verification_token()
     product = Product(
@@ -784,13 +797,15 @@ async def create_product(
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        delete_product_image(product_image_path, settings)
+        if product_image_path:
+            delete_product_image(product_image_path, settings)
         if qr_image_path:
             delete_media(qr_image_path, settings)
         raise duplicate_error(error, "Generated product identifier") from error
     except Exception:
         db.rollback()
-        delete_product_image(product_image_path, settings)
+        if product_image_path:
+            delete_product_image(product_image_path, settings)
         if qr_image_path:
             delete_media(qr_image_path, settings)
         raise

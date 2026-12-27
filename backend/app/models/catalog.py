@@ -257,6 +257,8 @@ class Product(Base):
     )
     country_of_origin: Mapped[str | None] = mapped_column(String(120))
     image_path: Mapped[str | None] = mapped_column(String(512))
+    primary_image_url: Mapped[str | None] = mapped_column(String(2048))
+    secondary_image_url: Mapped[str | None] = mapped_column(String(2048))
     registration_batch_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("registration_batches.id", ondelete="RESTRICT"),

@@ -123,7 +123,6 @@ Backend environment variables:
 | `PUBLIC_VERIFICATION_BASE_URL` | Public frontend URL used in verification links | Local `.env`, Render |
 | `JWT_ISSUER`, `JWT_AUDIENCE`, `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS` | Optional authentication policy (defaults are in `app/config.py`) | Backend only |
 | `MEDIA_STORAGE_DIR` | Local development/test media directory; production must use `/var/data` mounted from a Render Persistent Disk | Backend only |
-| `PRODUCT_IMAGE_STORAGE_BACKEND` | Set explicitly to `local`; production validation rejects an omitted or unsupported backend | Backend only |
 | `SMS_PROVIDER`, `SMS_ENABLED`, `SMS_DEFAULT_COUNTRY_CODE`, `SMS_MAX_RECIPIENTS` | Optional SMS behavior | Backend only |
 | `TEXTBEE_API_KEY`, `TEXTBEE_DEVICE_ID`, `TEXTBEE_BASE_URL` | Required only when TextBee SMS is enabled | Backend secrets |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Required only with `SMS_PROVIDER=twilio` | Backend secrets |
@@ -134,18 +133,23 @@ Backend environment variables:
 | `HUBIYE_DEV_HTTPS_KEY_FILE`, `HUBIYE_DEV_HTTPS_CERT_FILE` | Optional local HTTPS file paths; not browser variables | Local dev process only |
 
 Development and tests use `MEDIA_STORAGE_DIR` (defaulting to `backend/storage`)
-and database-relative media keys. Product images, registration batch sample
-images, QR images, and price-report receipt images all use the same local
-storage adapter. The existing relative keys and API URLs are unchanged.
+and database-relative media keys. Legacy uploaded product images, registration
+batch sample images, QR images, and price-report receipt images use the shared
+local storage adapter. Product records can additionally store primary and
+secondary HTTPS image URLs directly; those URLs are not downloaded or re-uploaded.
+Existing local image keys and API URLs remain unchanged.
 
-Production requires `PRODUCT_IMAGE_STORAGE_BACKEND=local` and
-`MEDIA_STORAGE_DIR=/var/data`. Render must attach a Persistent Disk mounted at
+Production requires `MEDIA_STORAGE_DIR=/var/data`. Render must attach a Persistent Disk mounted at
 `/var/data`; application startup fails unless that exact path is mounted and
 writable. The checked-in `render.yaml` does not provision a disk. Determine the
 disk capacity from a complete production media inventory before configuring
 the Render service; do not infer capacity from this checkout's media files.
 The application does not fall back to ephemeral storage when the disk is
 missing or unavailable.
+
+The additive Alembic revision `0017_product_image_urls` adds nullable product
+URL columns. Apply it through the reviewed database migration process before
+deploying code that reads or writes those fields.
 
 The copy-only migration utility is dry-run by default and does not access a
 database. First prepare an offline text manifest with one expected relative

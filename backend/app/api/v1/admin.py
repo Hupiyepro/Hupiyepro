@@ -510,6 +510,8 @@ def list_admin_scans(
             Product.id,
             Product.product_code,
             Product.image_path,
+            Product.primary_image_url,
+            Product.secondary_image_url,
             ProductBatch.batch_code,
             func.coalesce(ProductSerial.serial_number, Product.serial_number),
             case(
@@ -579,6 +581,8 @@ def list_admin_scans(
                     if image_path and resolved_product_id
                     else None
                 ),
+                primary_image_url=primary_image_url,
+                secondary_image_url=secondary_image_url,
                 batch_code=batch_code,
                 serial_number=serial_number,
                 qr_status=qr_status,
@@ -592,6 +596,8 @@ def list_admin_scans(
                 resolved_product_id,
                 product_code,
                 image_path,
+                primary_image_url,
+                secondary_image_url,
                 batch_code,
                 serial_number,
                 qr_status,

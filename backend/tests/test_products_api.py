@@ -270,6 +270,63 @@ def test_product_routes_require_government_admin_and_generate_unique_identifiers
     assert inactive_submit.status_code == 409
 
 
+def test_product_can_be_created_and_updated_with_external_image_urls(
+    client, db_session, product_sequence_values
+) -> None:
+    headers = create_admin(client, db_session)
+    category = client.post(
+        "/api/v1/admin/products/categories",
+        headers=headers,
+        json={"name": f"External image category {uuid4().hex[:8]}"},
+    )
+    manufacturer = client.post(
+        "/api/v1/admin/products/manufacturers",
+        headers=headers,
+        json={"name": f"External image manufacturer {uuid4().hex[:8]}"},
+    )
+    primary_url = (
+        "https://user86394.na.imgto.link/public/20261227/"
+        "c92eaac611dd7bbf738e1dd4-bariis-sample.avif"
+    )
+    secondary_url = "https://images.example.test/product-detail.webp"
+    response = client.post(
+        "/api/v1/admin/products",
+        headers=headers,
+        data={
+            "name": "External image product",
+            "brand": "Test brand",
+            "category_id": category.json()["id"],
+            "manufacturer_id": manufacturer.json()["id"],
+            "country_of_origin": "Test country",
+            "primary_image_url": primary_url,
+            "secondary_image_url": secondary_url,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["has_image"] is True
+    assert response.json()["image_url"] is None
+    assert response.json()["primary_image_url"] == primary_url
+    assert response.json()["secondary_image_url"] == secondary_url
+
+    updated_url = "https://images.example.test/replacement.png"
+    updated = client.patch(
+        f"/api/v1/admin/products/{response.json()['id']}",
+        headers=headers,
+        json={"primary_image_url": updated_url},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["primary_image_url"] == updated_url
+    assert updated.json()["secondary_image_url"] == secondary_url
+
+    invalid = client.patch(
+        f"/api/v1/admin/products/{response.json()['id']}",
+        headers=headers,
+        json={"primary_image_url": "javascript:alert(1)"},
+    )
+    assert invalid.status_code == 422
+
+
 def test_product_quality_information_is_saved_and_returned(
     client, db_session, product_sequence_values
 ) -> None:

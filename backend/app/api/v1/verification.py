@@ -137,6 +137,16 @@ def verify_product_by_serial(
                     if product.image_path and result not in {"NOT_APPROVED", "SUSPENDED", "RECALLED"}
                     else None
                 ),
+                primary_image_url=(
+                    product.primary_image_url
+                    if result not in {"NOT_APPROVED", "SUSPENDED", "RECALLED"}
+                    else None
+                ),
+                secondary_image_url=(
+                    product.secondary_image_url
+                    if result not in {"NOT_APPROVED", "SUSPENDED", "RECALLED"}
+                    else None
+                ),
                 approval_status=product.approval_status,
                 quality_status=batch.quality_status if batch else "UNKNOWN",
                 official_mrp=next(
@@ -217,6 +227,16 @@ def verify_product_by_serial(
         importer=product.importer.name if product.importer else None,
         country_of_origin=product.country_of_origin,
         image_url=(f"/api/v1/public/products/{product.id}/image" if product.image_path and result not in {"NOT_APPROVED", "SUSPENDED", "RECALLED"} else None),
+        primary_image_url=(
+            product.primary_image_url
+            if result not in {"NOT_APPROVED", "SUSPENDED", "RECALLED"}
+            else None
+        ),
+        secondary_image_url=(
+            product.secondary_image_url
+            if result not in {"NOT_APPROVED", "SUSPENDED", "RECALLED"}
+            else None
+        ),
         approval_status=product.approval_status,
         quality_status=serial.batch.quality_status,
         official_mrp=next((price.official_mrp for price in prices if price.price_type == "MAXIMUM_RETAIL"), None),
@@ -377,6 +397,16 @@ def _build_verification_response(
             image_url=(
                 f"/api/v1/public/products/{product.id}/image"
                 if product.image_path and product.approval_status == "APPROVED" and product.is_active
+                else None
+            ),
+            primary_image_url=(
+                product.primary_image_url
+                if product.approval_status == "APPROVED" and product.is_active
+                else None
+            ),
+            secondary_image_url=(
+                product.secondary_image_url
+                if product.approval_status == "APPROVED" and product.is_active
                 else None
             ),
             approval_status=product.approval_status,

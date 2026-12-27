@@ -15,7 +15,6 @@ def test_origin_normalization_and_multiple_origins(monkeypatch) -> None:
         database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
-        product_image_storage_backend="local",
         media_storage_dir=Path("/var/data"),
         cors_origins=(
             " https://hupiyepro.vercel.app/ , "
@@ -118,23 +117,11 @@ def test_non_development_cors_does_not_add_lan_addresses(monkeypatch) -> None:
         database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
-        product_image_storage_backend="local",
         media_storage_dir=Path("/var/data"),
         cors_origins="https://hubiye.example",
     )
 
     assert settings.allowed_origins == ["https://hubiye.example"]
-
-
-def test_production_requires_explicit_media_backend() -> None:
-    with pytest.raises(ValueError, match="PRODUCT_IMAGE_STORAGE_BACKEND=local"):
-        Settings(
-            _env_file=None,
-            database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
-            jwt_secret_key="configuration-test-secret-value-at-least-32",
-            app_environment="production",
-            media_storage_dir=Path("/var/data"),
-        )
 
 
 def test_production_requires_explicit_persistent_media_directory() -> None:
@@ -144,7 +131,6 @@ def test_production_requires_explicit_persistent_media_directory() -> None:
             database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
             jwt_secret_key="configuration-test-secret-value-at-least-32",
             app_environment="production",
-            product_image_storage_backend="local",
         )
 
 
@@ -157,7 +143,6 @@ def test_production_rejects_non_render_disk_path(monkeypatch, tmp_path) -> None:
             database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
             jwt_secret_key="configuration-test-secret-value-at-least-32",
             app_environment="production",
-            product_image_storage_backend="local",
             media_storage_dir=tmp_path,
         )
 
@@ -170,7 +155,6 @@ def test_production_rejects_unmounted_disk(monkeypatch) -> None:
             database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
             jwt_secret_key="configuration-test-secret-value-at-least-32",
             app_environment="production",
-            product_image_storage_backend="local",
             media_storage_dir=Path("/var/data"),
         )
 
@@ -184,7 +168,6 @@ def test_production_rejects_unwritable_disk(monkeypatch) -> None:
             database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
             jwt_secret_key="configuration-test-secret-value-at-least-32",
             app_environment="production",
-            product_image_storage_backend="local",
             media_storage_dir=Path("/var/data"),
         )
 
@@ -197,7 +180,20 @@ def test_production_accepts_mocked_mounted_and_writable_disk(monkeypatch) -> Non
         database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
         jwt_secret_key="configuration-test-secret-value-at-least-32",
         app_environment="production",
-        product_image_storage_backend="local",
+        media_storage_dir=Path("/var/data"),
+    )
+
+    assert settings.media_storage_dir == Path("/var/data")
+
+
+def test_production_storage_does_not_require_product_image_backend(monkeypatch) -> None:
+    monkeypatch.setattr("app.config.is_mounted_path", lambda _path: True)
+    monkeypatch.setattr("app.config.is_writable_path", lambda _path: True)
+    settings = Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://user:password@localhost:5432/hubiye",
+        jwt_secret_key="configuration-test-secret-value-at-least-32",
+        app_environment="production",
         media_storage_dir=Path("/var/data"),
     )
 

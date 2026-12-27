@@ -16,6 +16,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.image_urls import validate_product_image_url
 from app.phone_numbers import normalize_public_phone_number
 from app.security import is_common_password, validate_government_admin_password
 
@@ -391,11 +392,18 @@ class ProductCreate(BaseModel):
     product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
     net_weight: str | None = Field(default=None, max_length=80)
     packaging_information: str | None = Field(default=None, max_length=10000)
+    primary_image_url: str | None = Field(default=None, max_length=2048)
+    secondary_image_url: str | None = Field(default=None, max_length=2048)
 
     @field_validator("net_weight")
     @classmethod
     def validate_net_weight_value(cls, value: str | None) -> str | None:
         return validate_net_weight(value)
+
+    @field_validator("primary_image_url", "secondary_image_url", mode="plain")
+    @classmethod
+    def validate_image_url(cls, value: object) -> str | None:
+        return validate_product_image_url(value)
 
 
 class ProductUpdate(BaseModel):
@@ -412,11 +420,18 @@ class ProductUpdate(BaseModel):
     product_quality: Literal["premium", "high", "standard", "low", "poor"] | None = None
     net_weight: str | None = Field(default=None, max_length=80)
     packaging_information: str | None = Field(default=None, max_length=10000)
+    primary_image_url: str | None = Field(default=None, max_length=2048)
+    secondary_image_url: str | None = Field(default=None, max_length=2048)
 
     @field_validator("net_weight")
     @classmethod
     def validate_net_weight_value(cls, value: str | None) -> str | None:
         return validate_net_weight(value)
+
+    @field_validator("primary_image_url", "secondary_image_url", mode="plain")
+    @classmethod
+    def validate_image_url(cls, value: object) -> str | None:
+        return validate_product_image_url(value)
 
 
 class ProductCitiesUpdate(BaseModel):
@@ -462,6 +477,8 @@ class ProductListItem(BaseModel):
     is_active: bool
     has_image: bool
     image_url: str | None
+    primary_image_url: str | None = None
+    secondary_image_url: str | None = None
     batch_count: int
     latest_batch_code: str | None
     qr_generated: bool
@@ -544,6 +561,8 @@ class VerificationProduct(BaseModel):
     importer: str | None = None
     country_of_origin: str | None
     image_url: str | None
+    primary_image_url: str | None = None
+    secondary_image_url: str | None = None
     approval_status: str
     quality_status: str
     official_mrp: Decimal | None
@@ -601,6 +620,8 @@ class AdminScanItem(BaseModel):
     product_name: str | None
     product_code: str | None
     product_image_url: str | None
+    primary_image_url: str | None = None
+    secondary_image_url: str | None = None
     batch_code: str | None
     serial_number: str | None
     qr_status: str
@@ -862,6 +883,8 @@ class RegistrationBatchProductResponse(BaseModel):
     country_of_origin: str | None
     description: str | None
     image_url: str | None
+    primary_image_url: str | None = None
+    secondary_image_url: str | None = None
     approval_status: str
     is_active: bool
     qr_active: bool
@@ -1221,6 +1244,8 @@ class PublicProductSummary(BaseModel):
     country_of_origin: str | None
     qr_verification_available: bool
     image_url: str | None
+    primary_image_url: str | None = None
+    secondary_image_url: str | None = None
     official_mrp: Decimal | None
     currency: str | None
     official_prices: list[PublicOfficialPrice] = Field(default_factory=list)

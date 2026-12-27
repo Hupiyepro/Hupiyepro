@@ -569,6 +569,8 @@ def _public_product(
         country_of_origin=product.country_of_origin,
         qr_verification_available=bool(product.qr_code and product.qr_code.qr_active),
         image_url=f"/api/v1/public/products/{product.id}/image" if product.image_path else None,
+        primary_image_url=product.primary_image_url,
+        secondary_image_url=product.secondary_image_url,
         official_mrp=mrp.official_mrp if mrp else None,
         currency=mrp.currency if mrp else None,
         official_prices=public_official_prices(official_prices),

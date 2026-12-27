@@ -521,6 +521,16 @@
   object-fit: cover;
 }
 
+.product-detail-image .product-detail-secondary-image {
+  width: 98px;
+  height: 74px;
+  justify-self: end;
+  margin: 0 14px 14px 0;
+  border: 2px solid #fff;
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgba(31, 66, 42, 0.15);
+}
+
 .product-verified {
   position: absolute;
   right: 11px;

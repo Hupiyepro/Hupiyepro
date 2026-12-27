@@ -155,7 +155,6 @@ class Settings(DatabaseSettings):
     )
     public_verification_base_url: str = "http://localhost:5173"
     media_storage_dir: Path = Path(__file__).resolve().parents[1] / "storage"
-    product_image_storage_backend: Literal["local"] = "local"
     sms_provider: Literal["disabled", "mock", "twilio", "textbee"] = "disabled"
     sms_enabled: bool = False
     textbee_api_key: SecretStr | None = None
@@ -171,10 +170,6 @@ class Settings(DatabaseSettings):
     @model_validator(mode="after")
     def validate_media_storage(self) -> Settings:
         if self.app_environment == "production":
-            if "product_image_storage_backend" not in self.model_fields_set:
-                raise ValueError(
-                    "Production requires PRODUCT_IMAGE_STORAGE_BACKEND=local explicitly set"
-                )
             if "media_storage_dir" not in self.model_fields_set:
                 raise ValueError(
                     "Production requires MEDIA_STORAGE_DIR explicitly set to /var/data"

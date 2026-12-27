@@ -37,6 +37,7 @@ import { usePublicPreferences } from './PublicPreferencesContext.js'
 import { formatApiError } from './apiErrors.js'
 import { translatePublicText } from './publicTranslations.js'
 import { API_BASE_URL } from './apiBaseUrl.js'
+import ProductImage from './ProductImage.jsx'
 import BrandLogo from './BrandLogo.jsx'
 import './PublicApp.css'
 
@@ -99,21 +100,18 @@ async function publicRequest(path, init = {}) {
 
 function ProductCard({ product, onOpen, onSave, saved }) {
   const { t } = usePublicPreferences()
-  const [imageFailed, setImageFailed] = useState(false)
 
   return (
     <article className="public-product-card">
       <button className="public-product-image" onClick={onOpen} type="button">
-        {product.image_url && !imageFailed ? (
-          <img
-            alt=""
-            loading="lazy"
-            onError={() => setImageFailed(true)}
-            src={`${API_BASE_URL.replace('/api/v1', '')}${product.image_url}`}
-          />
-        ) : (
-          <PackageCheck aria-hidden="true" size={38} strokeWidth={1.35} />
-        )}
+        <ProductImage
+          alt=""
+          baseUrl={API_BASE_URL.replace('/api/v1', '')}
+          fallback={<PackageCheck aria-hidden="true" size={38} strokeWidth={1.35} />}
+          loading="lazy"
+          primaryUrl={product.primary_image_url || product.secondary_image_url}
+          legacyUrl={product.image_url}
+        />
         <span className="product-verified"><BadgeCheck size={14} /> {t('Official')}</span>
       </button>
       <div className="public-product-copy">
@@ -1007,7 +1005,9 @@ function PublicApp() {
   const currentProductId = routePath.startsWith('/products/')
     ? routePath.split('/').pop()
     : ''
-  const heroProduct = products.find((product) => product.image_url)
+  const heroProduct = products.find((product) => (
+    product.primary_image_url || product.secondary_image_url || product.image_url
+  ))
   const scanHistoryLoading =
     page === 'scanHistory' &&
     Boolean(session) &&
@@ -1239,7 +1239,13 @@ function PublicApp() {
                 {heroProduct ? (
                   <div className="hero-product-card">
                     <span className="hero-product-badge"><ShieldCheck size={15} /> {t('Approved')}</span>
-                    <img alt="" src={`${API_BASE_URL.replace('/api/v1', '')}${heroProduct.image_url}`} />
+                    <ProductImage
+                      alt=""
+                      baseUrl={API_BASE_URL.replace('/api/v1', '')}
+                      fallback={<PackageCheck aria-hidden="true" size={38} />}
+                      primaryUrl={heroProduct.primary_image_url || heroProduct.secondary_image_url}
+                      legacyUrl={heroProduct.image_url}
+                    />
                     <strong>{heroProduct.name}</strong>
                     <small>{heroProduct.brand || heroProduct.manufacturer}</small>
                     {heroProduct.official_mrp != null && (
@@ -1515,7 +1521,20 @@ function PublicApp() {
                 <button className="public-text-link detail-back" onClick={() => navigate('/products')} type="button">← {t('Back to products')}</button>
                 <div className="product-detail-layout">
                   <div className="product-detail-image">
-                    {productDetail.image_url ? <img alt={productDetail.name} src={`${API_BASE_URL.replace('/api/v1', '')}${productDetail.image_url}`} /> : <PackageCheck size={58} />}
+                    <ProductImage
+                      alt={productDetail.name}
+                      baseUrl={API_BASE_URL.replace('/api/v1', '')}
+                      fallback={<PackageCheck size={58} />}
+                      primaryUrl={productDetail.primary_image_url || productDetail.secondary_image_url}
+                      legacyUrl={productDetail.image_url}
+                    />
+                    {productDetail.secondary_image_url && (
+                      <ProductImage
+                        alt={`${productDetail.name} secondary view`}
+                        className="product-detail-secondary-image"
+                        primaryUrl={productDetail.secondary_image_url}
+                      />
+                    )}
                   </div>
                   <div className="product-detail-copy">
                     {productDetail.public_status === 'APPROVED' ? (

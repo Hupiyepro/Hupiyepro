@@ -406,7 +406,6 @@ def test_mock_sms_provider_is_rejected_in_production(monkeypatch) -> None:
             jwt_secret_key="unit-test-signing-key-with-at-least-32-characters",
             app_environment="production",
             sms_provider="mock",
-            product_image_storage_backend="local",
             media_storage_dir=Path("/var/data"),
         )
 

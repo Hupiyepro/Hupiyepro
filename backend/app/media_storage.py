@@ -157,3 +157,4 @@ class LocalMediaStorage:
 
     def delete(self, media_key: str) -> None:
         self.path_for(media_key).unlink(missing_ok=True)
+

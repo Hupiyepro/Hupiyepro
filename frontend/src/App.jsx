@@ -33,7 +33,6 @@ import {
   X,
 } from 'lucide-react'
 import { API_BASE_URL } from './apiBaseUrl.js'
-import { ADMIN_PASSWORD_HELP, getAdminPasswordPolicyMessage } from './adminPasswordPolicy.js'
 import BrandLogo from './BrandLogo.jsx'
 import ProductManagement from './ProductManagement.jsx'
 import ScanReview from './ScanReview.jsx'
@@ -445,11 +444,6 @@ function GovernmentApp() {
 
   async function handleFirstLoginPasswordChange(event) {
     event.preventDefault()
-    const passwordPolicyError = getAdminPasswordPolicyMessage(passwordChangeForm.new_password)
-    if (passwordPolicyError) {
-      setError(passwordPolicyError)
-      return
-    }
     if (passwordChangeForm.new_password !== passwordChangeForm.confirm_password) {
       setError('The passwords do not match.')
       return
@@ -543,7 +537,7 @@ function GovernmentApp() {
           <form className="login-card" onSubmit={handleFirstLoginPasswordChange}>
             <span className="login-card-kicker">FIRST SIGN-IN / PASSWORD UPDATE</span>
             <h2>Choose a new password</h2>
-            <p className="login-card-description">{ADMIN_PASSWORD_HELP} Passwords are stored securely.</p>
+            <p className="login-card-description">Use at least 12 characters. Your new password is stored securely.</p>
             <label htmlFor="temporary-password">Temporary password</label>
             <input
               autoComplete="current-password"
@@ -557,8 +551,7 @@ function GovernmentApp() {
             <input
               autoComplete="new-password"
               id="new-admin-password"
-              minLength="8"
-              maxLength="128"
+              minLength="12"
               onChange={(event) => setPasswordChangeForm({ ...passwordChangeForm, new_password: event.target.value })}
               required
               type="password"
@@ -568,8 +561,7 @@ function GovernmentApp() {
             <input
               autoComplete="new-password"
               id="confirm-admin-password"
-              minLength="8"
-              maxLength="128"
+              minLength="12"
               onChange={(event) => setPasswordChangeForm({ ...passwordChangeForm, confirm_password: event.target.value })}
               required
               type="password"

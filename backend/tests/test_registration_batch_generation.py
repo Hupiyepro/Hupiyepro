@@ -245,7 +245,7 @@ def test_master_sample_generates_independent_inheriting_products(
 
 
 def test_batch_generation_rejects_invalid_quantity_missing_image_and_duplicate_number(
-    client, db_session, test_settings
+    client, db_session, test_settings, generation_sequences
 ):
     headers = create_admin(client, db_session)
     category_id, manufacturer_id = create_catalog_records(client, headers)

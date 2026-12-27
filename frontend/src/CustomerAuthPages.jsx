@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import { usePublicPreferences } from './PublicPreferencesContext.js'
 import BrandLogo from './BrandLogo.jsx'
-import { isPhoneNumberInput, normalizePublicPhoneNumber } from './phoneNumber.js'
 import { evaluatePasswordStrength } from './passwordStrength.js'
 
 function AuthBrandLogo() {
@@ -94,13 +93,7 @@ export default function CustomerAuthPages({
     setBusy(true)
     setFormError('')
     try {
-      const identifier = login.identifier.trim()
-      const phoneNumber = isPhoneNumberInput(identifier)
-        ? normalizePublicPhoneNumber(identifier)
-        : null
-      await onLogin(phoneNumber
-        ? { phone_number: phoneNumber, password: login.password, remember_me: login.remember_me }
-        : { ...login, identifier })
+      await onLogin({ ...login, identifier: login.identifier.trim() })
     } catch (error) {
       setFormError(t(error.message))
     } finally {
@@ -111,7 +104,7 @@ export default function CustomerAuthPages({
   async function submitRegistration(event) {
     event.preventDefault()
     setFormError('')
-    let phoneNumber
+    const phoneNumber = register.phone_number.trim()
     const emailAddress = register.email.trim()
     if (!emailAddress) {
       setFormError(t('Enter your email address.'))
@@ -121,10 +114,12 @@ export default function CustomerAuthPages({
       setFormError(t('Enter a valid email address.'))
       return
     }
-    try {
-      phoneNumber = normalizePublicPhoneNumber(register.phone_number)
-    } catch (error) {
-      setFormError(t(error.message))
+    if (!phoneNumber) {
+      setFormError(t('Enter your phone number.'))
+      return
+    }
+    if (!/^\+[1-9]\d{7,14}$/.test(phoneNumber)) {
+      setFormError(t('Enter a phone number in international E.164 format, such as +252XXXXXXXXX.'))
       return
     }
     if (register.password !== register.confirm_password) {
@@ -187,8 +182,8 @@ export default function CustomerAuthPages({
           </label>
           <label>
             <span>{t('Phone number')}</span>
-            <div className="form-input-icon"><Phone size={17} /><input autoComplete="tel" inputMode="tel" onChange={(event) => setRegister({ ...register, phone_number: event.target.value })} placeholder="634083927 or +252634083927" required type="tel" value={register.phone_number} /></div>
-            <small>{t('Enter 9 local digits or include the +252 country code. Spaces and hyphens are okay.')}</small>
+            <div className="form-input-icon"><Phone size={17} /><input autoComplete="tel" inputMode="tel" onChange={(event) => setRegister({ ...register, phone_number: event.target.value })} placeholder="+252XXXXXXXXX" required type="tel" value={register.phone_number} /></div>
+            <small>{t('Use international E.164 format, including the country code.')}</small>
           </label>
           <label>
             <span>{t('Password')}</span>
@@ -241,7 +236,7 @@ export default function CustomerAuthPages({
         <p>{t('Sign in with the username, phone number, or email address on your account.')}</p>
         <label>
           <span>{t('Username, email, or phone number')}</span>
-          <div className="form-input-icon"><Mail size={17} /><input autoComplete="username" onChange={(event) => setLogin({ ...login, identifier: event.target.value })} placeholder={t('Username, email, 9-digit phone, or +252…')} required value={login.identifier} /></div>
+          <div className="form-input-icon"><Mail size={17} /><input autoComplete="username" onChange={(event) => setLogin({ ...login, identifier: event.target.value })} placeholder={t('Username, you@example.org, or +252…')} required value={login.identifier} /></div>
         </label>
         <label>
           <span>{t('Password')}</span>

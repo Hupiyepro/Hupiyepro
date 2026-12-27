@@ -7,7 +7,6 @@ export function createRegistrationBatchPayload(batch, importerName) {
     category_id: batch.category_id,
     manufacturer_id: batch.manufacturer_id,
     registration_date: batch.registration_date,
-    total_quantity: Number(batch.total_quantity),
     notes: batch.notes.trim() || null,
   }
 }
@@ -19,7 +18,6 @@ export function createRegistrationBatchUpdatePayload(batch, importerName, submit
     category_id: batch.category_id,
     manufacturer_id: batch.manufacturer_id,
     registration_date: batch.registration_date,
-    total_quantity: Number(batch.total_quantity),
     notes: batch.notes.trim() || null,
   }
   if (submitterId) payload.submitted_by_user_id = submitterId
@@ -41,13 +39,10 @@ export function createMasterSamplePayload(sample) {
   }
 }
 
-export function validateProductGenerationCount(value, savedBatchQuantity, maxQuantity) {
+export function validateProductGenerationCount(value, maxQuantity) {
   const quantity = Number(value)
   if (!Number.isInteger(quantity) || quantity < 1) {
     return 'Generation Count must be a positive whole number.'
-  }
-  if (quantity > Number(savedBatchQuantity)) {
-    return 'Generation Count cannot exceed Batch Total Quantity.'
   }
   if (quantity > maxQuantity) {
     return `Generation Count cannot exceed the configured maximum of ${maxQuantity.toLocaleString()}.`

@@ -9,7 +9,7 @@ import {
   validateProductGenerationCount,
 } from '../src/batchProductPayloads.js'
 
-test('batch payload contains required importer snapshot and total quantity', () => {
+test('batch payload contains supported fields and excludes total quantity', () => {
   const payload = createRegistrationBatchPayload({
     batch_number: '  BATCH-42  ',
     name: '  Rice  ',
@@ -17,13 +17,12 @@ test('batch payload contains required importer snapshot and total quantity', () 
     category_id: 'category-id',
     manufacturer_id: 'manufacturer-id',
     registration_date: '2026-12-26',
-    total_quantity: '1000',
     notes: '  Batch notes  ',
   }, 'Registered Importer')
 
   assert.equal(payload.batch_number, 'BATCH-42')
   assert.equal(payload.importer_name, 'Registered Importer')
-  assert.equal(payload.total_quantity, 1000)
+  assert.equal(Object.hasOwn(payload, 'total_quantity'), false)
   assert.equal(payload.name, 'Rice')
   assert.equal(payload.notes, 'Batch notes')
 })
@@ -34,12 +33,11 @@ test('batch update payload keeps batch fields separate from the master sample', 
     category_id: 'category-id',
     manufacturer_id: 'manufacturer-id',
     registration_date: '2026-12-26',
-    total_quantity: '1000',
     notes: ' Batch notes ',
   }, 'Registered Importer', 'submitter-id')
 
   assert.equal(payload.importer_name, 'Registered Importer')
-  assert.equal(payload.total_quantity, 1000)
+  assert.equal(Object.hasOwn(payload, 'total_quantity'), false)
   assert.equal(payload.submitted_by_user_id, 'submitter-id')
   assert.equal(Object.hasOwn(payload, 'batch_number'), false)
   assert.equal(Object.hasOwn(payload, 'importer_id'), false)
@@ -67,9 +65,8 @@ test('master sample payload uses the selected importer ID and excludes batch fie
   assert.equal(Object.hasOwn(payload, 'importer_name'), false)
 })
 
-test('generation uses the saved batch limit and sends the supported quantity field', () => {
-  assert.equal(validateProductGenerationCount(8, 7, 1000), 'Generation Count cannot exceed Batch Total Quantity.')
-  assert.equal(validateProductGenerationCount(8, 10, 5), 'Generation Count cannot exceed the configured maximum of 5.')
-  assert.equal(validateProductGenerationCount(0, 10, 1000), 'Generation Count must be a positive whole number.')
+test('generation uses only the configured maximum and sends the supported quantity field', () => {
+  assert.equal(validateProductGenerationCount(8, 5), 'Generation Count cannot exceed the configured maximum of 5.')
+  assert.equal(validateProductGenerationCount(0, 1000), 'Generation Count must be a positive whole number.')
   assert.deepEqual(createProductGenerationPayload('7'), { quantity: 7 })
 })

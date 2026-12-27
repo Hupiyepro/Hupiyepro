@@ -732,17 +732,6 @@ async def create_registration_batch_sample(
 ) -> RegistrationBatchDetail:
     batch_input, sample_input = _parse_sample_input(batch_json, master_sample_json)
     batch_number = batch_input.batch_number.strip().upper()
-    if (
-        batch_input.total_quantity is not None
-        and batch_input.total_quantity > settings.max_batch_generation_quantity
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "Quantity exceeds the configured batch generation limit of "
-                f"{settings.max_batch_generation_quantity}"
-            ),
-        )
     get_active_category(db, batch_input.category_id)
     get_manufacturer(db, batch_input.manufacturer_id)
     if sample_input.importer_id is None:
@@ -780,7 +769,6 @@ async def create_registration_batch_sample(
             category_id=batch_input.category_id,
             manufacturer_id=batch_input.manufacturer_id,
             registration_date=batch_input.registration_date,
-            total_quantity=batch_input.total_quantity,
             notes=batch_input.notes or None,
             status="DRAFT",
             created_by_user_id=actor.id,
@@ -889,18 +877,6 @@ async def update_registration_batch_sample(
         raise HTTPException(
             status_code=409,
             detail="The master sample cannot be edited after products are generated",
-        )
-    if (
-        "total_quantity" in batch_update_values
-        and batch_update_values["total_quantity"]
-        > settings.max_batch_generation_quantity
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                "Quantity exceeds the configured batch generation limit of "
-                f"{settings.max_batch_generation_quantity}"
-            )
         )
     if (
         "importer_name" in batch_update_values
@@ -1061,17 +1037,6 @@ def generate_registration_batch_products(
         select(Product.id).where(Product.registration_batch_id == batch.id).limit(1)
     ):
         raise HTTPException(status_code=409, detail="Products have already been generated")
-    if batch.total_quantity <= 0:
-        raise HTTPException(
-            status_code=422,
-            detail="Save a positive Batch Total Quantity before generation",
-        )
-    if payload.quantity > batch.total_quantity:
-        raise HTTPException(
-            status_code=422,
-            detail="Generation Count cannot exceed Batch Total Quantity",
-        )
-
     qr_image_paths: list[str] = []
     now = datetime.now(UTC)
     try:
@@ -1176,6 +1141,7 @@ def generate_registration_batch_products(
                 },
             )
 
+        batch.total_quantity = payload.quantity
         batch.status = "DRAFT"
         db.add(
             AuditLog(
@@ -1267,14 +1233,6 @@ async def create_registration_batch(
         )
     if not batch_input.importer_name:
         raise HTTPException(status_code=422, detail="Importer Name is required")
-    if (
-        batch_input.total_quantity is not None
-        and batch_input.total_quantity != len(product_inputs)
-    ):
-        raise HTTPException(
-            status_code=422,
-            detail="Total quantity must match the number of submitted products",
-        )
     existing_ids = [
         item.existing_product_id
         for item in product_inputs
@@ -1940,28 +1898,6 @@ def update_registration_batch(
             status_code=409,
             detail="Batch status is derived from product approval statuses and cannot be set manually",
         )
-    if "total_quantity" in values:
-        if values["total_quantity"] is None:
-            raise HTTPException(
-                status_code=422, detail="Total quantity must be a positive integer"
-            )
-        if values["total_quantity"] > settings.max_batch_generation_quantity:
-            raise HTTPException(
-                status_code=422,
-                detail=(
-                    "Quantity exceeds the configured batch generation limit of "
-                    f"{settings.max_batch_generation_quantity}"
-                ),
-            )
-        if db.scalar(
-            select(Product.id)
-            .where(Product.registration_batch_id == batch.id)
-            .limit(1)
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="Batch quantity cannot change after product generation",
-            )
     if "importer_name" in values and values["importer_name"] is None:
         raise HTTPException(status_code=422, detail="Importer Name is required")
     if "submitted_by_user_id" in values:

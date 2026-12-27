@@ -721,19 +721,11 @@ class RegistrationBatchInput(BaseModel):
     category_id: UUID
     manufacturer_id: UUID
     registration_date: date
-    total_quantity: int | None = Field(default=None, gt=0)
     notes: str | None = Field(default=None, max_length=10000)
-
-    @model_validator(mode="after")
-    def reject_null_total_quantity(self) -> RegistrationBatchInput:
-        if "total_quantity" in self.model_fields_set and self.total_quantity is None:
-            raise ValueError("Total quantity must be a positive integer")
-        return self
 
 
 class RegistrationBatchSampleCreateInput(RegistrationBatchInput):
     importer_name: str = Field(min_length=1, max_length=180)
-    total_quantity: int = Field(gt=0)
 
 
 class RegistrationBatchMasterSampleInput(BaseModel):
@@ -853,7 +845,6 @@ class RegistrationBatchUpdate(BaseModel):
     manufacturer_id: UUID | None = None
     registration_date: date | None = None
     notes: str | None = Field(default=None, max_length=10000)
-    total_quantity: int | None = Field(default=None, gt=0)
     status: Literal[
         "DRAFT",
         "PENDING_REVIEW",
@@ -864,13 +855,6 @@ class RegistrationBatchUpdate(BaseModel):
         "RECALLED",
         "CLOSED",
     ] | None = None
-
-    @model_validator(mode="after")
-    def reject_null_total_quantity(self) -> RegistrationBatchUpdate:
-        if "total_quantity" in self.model_fields_set and self.total_quantity is None:
-            raise ValueError("Total quantity must be a positive integer")
-        return self
-
 
 class RegistrationBatchProductResponse(BaseModel):
     id: UUID

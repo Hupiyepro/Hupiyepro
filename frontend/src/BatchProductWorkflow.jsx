@@ -332,7 +332,6 @@ function BatchMasterRegistration({
     category_id: '',
     manufacturer_id: '',
     registration_date: localDate(),
-    total_quantity: '1',
     notes: '',
   })
   const [sample, setSample] = useState({
@@ -394,7 +393,6 @@ function BatchMasterRegistration({
           category_id: saved.category.id,
           manufacturer_id: saved.manufacturer.id,
           registration_date: saved.registration_date,
-          total_quantity: String(saved.total_quantity || ''),
           notes: saved.notes || '',
         })
         setSample({
@@ -453,11 +451,6 @@ function BatchMasterRegistration({
     event.preventDefault()
     if (busy) return
     setError('')
-    const requestedQuantity = Number(batch.total_quantity)
-    if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1 || requestedQuantity > maxQuantity) {
-      setError(`Enter a whole-number quantity between 1 and ${maxQuantity.toLocaleString()}.`)
-      return
-    }
     if (!savedBatch && !(imageFile instanceof File)) {
       setError('Upload a product image for the master sample.')
       return
@@ -508,7 +501,7 @@ function BatchMasterRegistration({
       setImageFile(null)
       notifications.success(
         savedBatch ? 'Master sample updated' : 'Batch and master sample saved',
-        `${result.payload.batch_number} is saved as a draft with ${requestedQuantity} products requested.`,
+        `${result.payload.batch_number} is saved as a draft.`,
       )
     } catch (requestError) {
       setError(requestError.message)
@@ -523,7 +516,6 @@ function BatchMasterRegistration({
     const requestedQuantity = Number(generationCount)
     const generationError = validateProductGenerationCount(
       requestedQuantity,
-      savedBatch.total_quantity,
       maxQuantity,
     )
     if (generationError) {
@@ -619,7 +611,7 @@ function BatchMasterRegistration({
             <Field label="Generation Count *">
               <input
                 disabled={generated}
-                max={savedBatch?.total_quantity || batch.total_quantity || maxQuantity}
+                max={maxQuantity}
                 min="1"
                 onChange={(event) => setGenerationCount(event.target.value)}
                 required
@@ -627,7 +619,7 @@ function BatchMasterRegistration({
                 type="number"
                 value={generationCount}
               />
-              <small>Must not exceed the saved batch total of {Number(savedBatch?.total_quantity ?? batch.total_quantity) || 0}.</small>
+              <small>Must not exceed the configured maximum of {maxQuantity.toLocaleString()}.</small>
             </Field>
             <div className="bp-generation-estimate"><strong>{Number(generationCount) || 0}</strong><span>independent product records will be generated from the saved master sample.</span></div>
             <button className="pm-button pm-button-primary" disabled={busy || !sampleSaved} onClick={generateProducts} type="button"><Package size={16} /> {busy ? 'Generating products…' : `Generate ${Number(generationCount) || 0} products`}</button>
@@ -635,7 +627,7 @@ function BatchMasterRegistration({
           )}
           {!generated && (
             <div className="bp-submit-row">
-              <span><ShieldCheck size={16} /> {savedBatch ? `${savedBatch.total_quantity} products allowed in this batch. The saved sample and batch details remain editable until generation.` : 'Save the sample and batch details before generation.'}</span>
+              <span><ShieldCheck size={16} /> {savedBatch ? 'The saved sample and batch details remain editable until generation.' : 'Save the sample and batch details before generation.'}</span>
               <button className="pm-button pm-button-secondary" disabled={busy || categories.length === 0 || manufacturers.length === 0 || importers.length === 0} type="submit"><Check size={16} /> {busy ? 'Saving sample…' : savedBatch ? sampleSaved ? 'Sample saved' : 'Save sample and batch changes' : 'Save batch and sample'}</button>
             </div>
           )}
@@ -1508,7 +1500,7 @@ export default function BatchProductWorkflow({
             <header><div><small>REGISTRATION BATCH</small><h2>{batchDetail.batch_number}</h2><p>Batch ID: {batchDetail.id}</p></div><button aria-label="Close batch details" className="bp-icon-button" onClick={() => setBatchDetail(null)} type="button"><X size={18} /></button></header>
             {approvalMode ? (
               <>
-                <div className="bp-modal-summary"><span>Batch status: <strong>{batchDetail.status.replaceAll('_', ' ')}</strong></span><span>Importer: <strong>{batchDetail.importer_name || 'Not recorded'}</strong></span><span>Submitted By: <strong>{batchDetail.submitted_by_name}</strong></span><span>Quantity: <strong>{batchDetail.total_quantity}</strong></span><span>{batchDetail.generated_products} generated</span><span>{batchDetail.draft_products} draft</span><span>{batchDetail.pending_products} pending review</span><span>{batchDetail.approved_products} approved</span><span>{batchDetail.rejected_products} rejected</span><span>{batchDetail.suspended_products} suspended</span><span>{batchDetail.recalled_products} recalled</span></div>
+                <div className="bp-modal-summary"><span>Batch status: <strong>{batchDetail.status.replaceAll('_', ' ')}</strong></span><span>Importer: <strong>{batchDetail.importer_name || 'Not recorded'}</strong></span><span>Submitted By: <strong>{batchDetail.submitted_by_name}</strong></span><span>{batchDetail.generated_products} generated</span><span>{batchDetail.draft_products} draft</span><span>{batchDetail.pending_products} pending review</span><span>{batchDetail.approved_products} approved</span><span>{batchDetail.rejected_products} rejected</span><span>{batchDetail.suspended_products} suspended</span><span>{batchDetail.recalled_products} recalled</span></div>
                 {batchDetail.master_sample && <article className="bp-sample-detail">
                   <div><MasterSampleImage apiRequest={apiRequest} path={batchDetail.master_sample.image_url} session={session} setSession={setSession} title={`${batchDetail.master_sample.name} master sample`} /><small>MASTER PRODUCT SAMPLE</small><h3>{batchDetail.master_sample.name}</h3><span>{batchDetail.master_sample.brand} · {batchDetail.master_sample.country_of_origin}</span><p>{batchDetail.master_sample.description || 'No description'}</p></div>
                   <dl><div><dt>Manufactured</dt><dd>{formatDate(batchDetail.master_sample.manufacturing_date)}</dd></div><div><dt>Expires</dt><dd>{formatDate(batchDetail.master_sample.expiry_date)}</dd></div><div><dt>Maximum price</dt><dd>{batchDetail.master_sample.max_allowed_selling_price ? `${batchDetail.master_sample.currency} ${batchDetail.master_sample.max_allowed_selling_price}` : 'Not set'}</dd></div><div><dt>Quality</dt><dd>{batchDetail.master_sample.quality_information || 'Not set'}</dd></div><div><dt>Restrictions</dt><dd>{batchDetail.master_sample.allowed_restrictions || 'None specified'}</dd></div><div><dt>References</dt><dd>{batchDetail.master_sample.product_references || 'None specified'}</dd></div></dl>
@@ -1540,7 +1532,7 @@ export default function BatchProductWorkflow({
               </>
             ) : (
               <>
-                <div className="bp-modal-summary"><span>Manufacturer: <strong>{batchDetail.manufacturer.name}</strong></span><span>Importer Name: <strong>{batchDetail.importer_name || 'Not recorded'}</strong></span><span>Submitted By: <strong>{batchDetail.submitted_by_name}</strong></span><span>Category: <strong>{batchDetail.category.name}</strong></span><span>Master product: <strong>{batchDetail.master_product_name || batchDetail.product_name || 'Not saved'}</strong></span><span>Quantity: <strong>{batchDetail.total_quantity}</strong></span><span>Generated: <strong>{batchDetail.generated_products}</strong></span></div>
+                <div className="bp-modal-summary"><span>Manufacturer: <strong>{batchDetail.manufacturer.name}</strong></span><span>Importer Name: <strong>{batchDetail.importer_name || 'Not recorded'}</strong></span><span>Submitted By: <strong>{batchDetail.submitted_by_name}</strong></span><span>Category: <strong>{batchDetail.category.name}</strong></span><span>Master product: <strong>{batchDetail.master_product_name || batchDetail.product_name || 'Not saved'}</strong></span><span>Generated: <strong>{batchDetail.generated_products}</strong></span></div>
                 {batchDetail.master_sample && <article className="bp-sample-detail">
                   <div><MasterSampleImage apiRequest={apiRequest} path={batchDetail.master_sample.image_url} session={session} setSession={setSession} title={`${batchDetail.master_sample.name} master sample`} /><small>MASTER PRODUCT SAMPLE</small><h3>{batchDetail.master_sample.name}</h3><span>{batchDetail.master_sample.brand} · {batchDetail.master_sample.country_of_origin}</span><p>{batchDetail.master_sample.description || 'No description'}</p></div>
                   <dl><div><dt>Manufactured</dt><dd>{formatDate(batchDetail.master_sample.manufacturing_date)}</dd></div><div><dt>Expires</dt><dd>{formatDate(batchDetail.master_sample.expiry_date)}</dd></div><div><dt>Maximum price</dt><dd>{batchDetail.master_sample.max_allowed_selling_price ? `${batchDetail.master_sample.currency} ${batchDetail.master_sample.max_allowed_selling_price}` : 'Not set'}</dd></div><div><dt>Quality</dt><dd>{batchDetail.master_sample.quality_information || 'Not set'}</dd></div><div><dt>Restrictions</dt><dd>{batchDetail.master_sample.allowed_restrictions || 'None specified'}</dd></div><div><dt>References</dt><dd>{batchDetail.master_sample.product_references || 'None specified'}</dd></div></dl>

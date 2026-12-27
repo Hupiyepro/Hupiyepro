@@ -93,6 +93,7 @@ def create_batch_request(
     submitted_by_user_id=None,
     products=None,
     file_count=None,
+    total_quantity=None,
 ):
     products = products or [
         {
@@ -113,19 +114,20 @@ def create_batch_request(
         ("files", (f"product-{index}.png", image_bytes(), "image/png"))
         for index in range(image_count)
     ]
+    batch_payload = {
+        "batch_number": batch_number or f"QA-{uuid4().hex[:10]}",
+        "name": "Batch test",
+        "importer_name": importer_name,
+        "submitted_by_user_id": str(submitted_by_user_id) if submitted_by_user_id else None,
+        "category_id": category_id,
+        "manufacturer_id": manufacturer_id,
+        "registration_date": "2026-12-01",
+        "notes": "Transaction test batch",
+    }
+    if total_quantity is not None:
+        batch_payload["total_quantity"] = total_quantity
     data = {
-        "batch_json": json.dumps(
-            {
-                "batch_number": batch_number or f"QA-{uuid4().hex[:10]}",
-                "name": "Batch test",
-                "importer_name": importer_name,
-                "submitted_by_user_id": str(submitted_by_user_id) if submitted_by_user_id else None,
-                "category_id": category_id,
-                "manufacturer_id": manufacturer_id,
-                "registration_date": "2026-12-01",
-                "notes": "Transaction test batch",
-            }
-        ),
+        "batch_json": json.dumps(batch_payload),
         "products_json": json.dumps(products),
     }
     return client.post(
@@ -668,6 +670,42 @@ def test_batch_importer_name_is_required_and_length_limited(
     assert missing.status_code == 422
     assert excessive.status_code == 422
     assert db_session.scalar(select(func.count()).select_from(RegistrationBatch)) == 0
+
+
+def test_direct_batch_total_quantity_matches_product_count_and_cannot_change_after_create(
+    client, db_session, product_sequences
+):
+    headers = create_admin(client, db_session)
+    category_id, manufacturer_id = create_catalog_records(client, headers)
+    mismatched = create_batch_request(
+        client,
+        headers,
+        category_id,
+        manufacturer_id,
+        1,
+        total_quantity=2,
+    )
+    assert mismatched.status_code == 422
+    assert "match the number of submitted products" in mismatched.text
+
+    created = create_batch_request(
+        client,
+        headers,
+        category_id,
+        manufacturer_id,
+        1,
+        total_quantity=1,
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["total_quantity"] == 1
+
+    quantity_update = client.patch(
+        f"/api/v1/admin/product-registration-batches/{created.json()['id']}",
+        headers=headers,
+        json={"total_quantity": 2},
+    )
+    assert quantity_update.status_code == 409
+    assert quantity_update.json()["detail"] == "Batch quantity cannot change after product generation"
 
 
 def test_batch_approval_requires_submission_and_exposes_history(

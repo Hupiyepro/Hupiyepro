@@ -710,11 +710,12 @@ class RegistrationBatchInput(BaseModel):
     category_id: UUID
     manufacturer_id: UUID
     registration_date: date
+    total_quantity: int | None = Field(default=None, gt=0)
     notes: str | None = Field(default=None, max_length=10000)
 
 
 class RegistrationBatchSampleCreateInput(RegistrationBatchInput):
-    importer_name: str = Field(min_length=1, max_length=180)
+    total_quantity: int = Field(default=1, gt=0)
 
 
 class RegistrationBatchMasterSampleInput(BaseModel):
@@ -833,6 +834,7 @@ class RegistrationBatchUpdate(BaseModel):
     category_id: UUID | None = None
     manufacturer_id: UUID | None = None
     registration_date: date | None = None
+    total_quantity: int | None = Field(default=None, gt=0)
     notes: str | None = Field(default=None, max_length=10000)
     status: Literal[
         "DRAFT",
